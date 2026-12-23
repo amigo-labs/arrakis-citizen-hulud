@@ -94,7 +94,9 @@ export function snapshotFor(sim: Sim, me: Player): Snapshot {
       .map((s) => ({ x: r1(s.x), y: r1(s.y), z: r1(s.z), vx: Math.round(s.vx), vy: Math.round(s.vy), k: s.blast > 0 ? 1 : 0 })),
     fields: sim.fields.map((f) => ({ x: Math.round(f.x), y: Math.round(f.y), amount: Math.round(f.amount), r: f.r })),
     worm: seesWorm ? {
-      x: r1(w.x), y: r1(w.y), angle: r2(w.angle), state: w.state, stage: w.stage, t: r2(w.t), momentum: r2(w.momentum),
+      x: r1(w.x), y: r1(w.y), angle: r2(w.angle), state: w.state, stage: w.stage, t: worm || w.state !== "driven" ? r2(w.t) : 0,
+      // How deep it has dived is the worm's secret until it breaks the surface.
+      momentum: worm || surfaced ? r2(w.momentum) : 0,
       body: worm || surfaced ? w.trail.flatMap((s) => [Math.round(s.x), Math.round(s.y)]) : [],
       surging: sim.time < w.surgeUntil,
     } : null,

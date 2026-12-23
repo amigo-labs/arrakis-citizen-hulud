@@ -12,6 +12,15 @@
       { "name": "LOBBY", "class_name": "LobbyObject" }
     ]
   },
+  // Branch builds get their own rooms and statistics; bindings are not inherited.
+  "previews": {
+    "durable_objects": {
+      "bindings": [
+        { "name": "ROOMS", "class_name": "RoomObject" },
+        { "name": "LOBBY", "class_name": "LobbyObject" }
+      ]
+    }
+  },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomObject", "LobbyObject"] }],
   "observability": { "enabled": true }
 }
