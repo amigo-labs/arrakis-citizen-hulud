@@ -1,4 +1,4 @@
-import { ECON, MATCH, NOISE, STORM } from "../shared/config.ts";
+import { ECON, GADGET, GENERATOR, MATCH, NOISE, STORM } from "../shared/config.ts";
 import { CENTER, FORTRESS, FREIGHTER, H, SIETCH, W, dist, isRock } from "../shared/map.ts";
 import { canSee, damagePlayer } from "./combat.ts";
 import { damageWorm, wormSurfaced } from "./worm.ts";
@@ -115,7 +115,7 @@ function stepUnits(sim: Sim, dt: number) {
     if (u.kind === "harvester") stepHarvester(sim, u, dt);
     else if (u.kind === "turret") shootNearby(sim, u, 200, 7, 0.3);
     else if (u.kind === "outpost") shootNearby(sim, u, 220, 9, 0.45);
-    else {
+    else if (u.kind === "ornithopter") {
       u.timer -= dt;
       const lead = sim.player(u.owner);
       if (u.timer <= 0 || !lead) { sim.units = sim.units.filter((o) => o !== u); continue; }
@@ -143,7 +143,13 @@ function stepSalvage(sim: Sim) {
   const spot = FREIGHTER;
   const p = sim.players.find((p) => p.alive && p.faction !== "worm" && dist(p, spot) < 40);
   if (!p) return;
-  p.buffUntil = sim.time + ECON.salvageBuff;
+  if (p.faction === "fremen") {
+    p.satchels = GADGET.satchels;
+  } else {
+    p.buffUntil = sim.time + ECON.salvageBuff;
+    p.shield = 100;
+    p.shieldOffUntil = 0;
+  }
   sim.salvageAt = sim.time + ECON.salvageInterval;
   sim.feed.push(`${p.name} looted the smuggler freighter`);
 }
@@ -187,6 +193,11 @@ export function stepEconomy(sim: Sim, dt: number) {
     }
   }
   stepUnits(sim, dt);
+  if (sim.generatorAt > 0 && sim.time >= sim.generatorAt) {
+    sim.generatorAt = 0;
+    sim.addUnit("generator", FORTRESS.x, FORTRESS.y, GENERATOR.hp);
+    sim.feed.push("Fortress generator back online");
+  }
   stepStorm(sim);
   stepSalvage(sim);
   stepSietch(sim, dt);

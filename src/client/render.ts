@@ -171,8 +171,8 @@ export class Renderer {
       } else if (d.kind === "thumper") {
         ctx.fillStyle = "#2a1a10"; ctx.fillRect(d.x - 3, d.y - 12, 6, 14 + Math.sin(time * 7) * 3);
         this.disc(d.x, d.y + 3, 6);
-      } else if (d.kind === "tripwire" || d.kind === "charge") {
-        ctx.fillStyle = d.kind === "charge" ? "#c62f1d" : "#46331f"; this.disc(d.x, d.y, 4);
+      } else if (d.kind === "tripwire" || d.kind === "charge" || d.kind === "satchel") {
+        ctx.fillStyle = d.kind !== "tripwire" ? "#c62f1d" : "#46331f"; this.disc(d.x, d.y, 4);
       }
     }
     const w = s.worm;
@@ -196,7 +196,7 @@ export class Renderer {
       this.disc(p.x, p.y, p.size);
     }
     ctx.globalAlpha = 1;
-    for (const d of s.devices) if (d.kind === "veil") { ctx.fillStyle = "rgba(226,178,110,.5)"; this.disc(d.x, d.y, d.r); }
+    for (const d of s.devices) if (d.kind === "veil" || d.kind === "smoke") { ctx.fillStyle = d.kind === "veil" ? "rgba(226,178,110,.5)" : "rgba(120,112,104,.62)"; this.disc(d.x, d.y, d.r); }
     if (s.storm) {
       const g = ctx.createRadialGradient(s.storm.x, s.storm.y, s.storm.r * 0.5, s.storm.x, s.storm.y, s.storm.r);
       g.addColorStop(0, "rgba(190,130,70,.72)"); g.addColorStop(1, "rgba(190,130,70,0)");
@@ -265,6 +265,11 @@ export class Renderer {
       for (let i = 0; i < 6; i++) ctx.lineTo(Math.cos((i / 6) * TAU) * 36, Math.sin((i / 6) * TAU) * 36);
       ctx.fill(); ctx.strokeStyle = "#8d2f22"; ctx.lineWidth = 4; ctx.closePath(); ctx.stroke();
       this.barrel(u.angle, 30);
+    } else if (u.kind === "generator") {
+      ctx.fillStyle = "#17191c"; this.disc(0, 0, 25);
+      ctx.strokeStyle = "#7cc7ff"; ctx.lineWidth = 3; ctx.globalAlpha = 0.6 + 0.4 * Math.sin(time * 3);
+      ctx.beginPath(); ctx.arc(0, 0, 17, 0, TAU); ctx.stroke(); ctx.fillStyle = "#cfeaff"; this.disc(0, 0, 7);
+      ctx.globalAlpha = 1;
     } else if (u.kind === "turret") {
       ctx.fillStyle = "#26292c"; this.disc(0, 0, 11); this.barrel(u.angle, 19);
     } else {
@@ -351,7 +356,7 @@ export class Renderer {
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = alpha;
     for (const u of s.units) {
-      if (u.kind === "outpost") continue;
+      if (u.kind === "outpost" || u.kind === "generator") continue;
       ctx.fillStyle = "#ff7a2a"; ctx.fillRect(u.x - 26, u.y - 16, 52, 32);
     }
     for (const p of s.players) {

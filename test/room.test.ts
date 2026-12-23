@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ServerMsg, Snapshot } from "../src/shared/protocol.ts";
 import { parse, Room, type Client } from "../src/server/room.ts";
 import { snapshotFor } from "../src/server/view.ts";
+import { moodOf } from "../src/client/music.ts";
 import { Sim } from "../src/sim/state.ts";
 
 class Fake implements Client {
@@ -90,5 +91,14 @@ describe("fog of war", () => {
     expect(sees(snap, fremen.id)).toBe(false);
     expect(snap.vib).toBeUndefined();
     expect(snap.emitters).toBeUndefined();
+  });
+  test("tension music plays for a visible stalker but does not betray a camouflaged one", () => {
+    const { sim, fremen, hark } = setup();
+    sim.addUnit("harvester", 1280, 960, 1400).state = "harvest";
+    Object.assign(hark, { x: 1180, y: 960 });
+    Object.assign(fremen, { x: 1310, y: 960, vx: 0, vy: 0 });
+    expect(moodOf(snapshotFor(sim, hark)).tension).toBe(1);
+    fremen.camoUntil = 99;
+    expect(moodOf(snapshotFor(sim, hark)).tension).toBe(0);
   });
 });

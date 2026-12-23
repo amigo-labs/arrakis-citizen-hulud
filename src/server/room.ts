@@ -156,6 +156,7 @@ export function parse(raw: string): ClientMsg | null {
       aim: num(i.aim, -Math.PI * 2, Math.PI * 2), reach: num(i.reach, 0, 2000),
       fire: i.fire === true, alt: i.alt === true, jump: i.jump === true, shift: i.shift === true,
       shield: i.shield === true, ability: i.ability === true, interact: i.interact === true,
+      gadget: i.gadget === true,
     };
     return { t: "input", i: input };
   }

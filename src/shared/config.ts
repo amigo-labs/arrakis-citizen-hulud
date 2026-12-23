@@ -82,7 +82,16 @@ export const ECON = {
 
 export const STORM = { interval: 420, duration: 60, radius: 380, sight: 50 };
 
-export const OUTPOST_HP = 12000;
+/** Fremen satchels come from the freighter; smoke belongs to the Saboteur. Both are thrown with G. */
+export const GADGET = {
+  satchels: 2, satchelFuse: 4, satchelDmg: 130, satchelBlast: 60, satchelStruct: 2.5, satchelReach: 60,
+  smokeCd: 14, smokeTime: 8, smokeRadius: 80, smokeReach: 180,
+};
+
+/** Fortress generator: while it is down, personal shields do not recharge. */
+export const GENERATOR = { hp: 2500, rebuild: 90 };
+
+export const OUTPOST_HP = 14500;
 
 export type WeaponKind =
   | "hitscan" | "projectile" | "melee" | "cone"

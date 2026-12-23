@@ -45,7 +45,7 @@ export function updateHud(s: Snapshot) {
     let bars = bar(def.name, `${you.hp} / ${you.maxHp}`, you.hp / you.maxHp, "#c9563c");
     if (you.faction === "harkonnen") {
       const danger = you.seismic > 0.66 ? "CRITICAL" : you.seismic > 0.25 ? "RISING" : "LOW";
-      bars += bar("Holtzman shield", you.shieldOff > 0 ? `offline ${Math.ceil(you.shieldOff)} s` : you.shieldOn ? "ON" : "off", you.shield / 100)
+      bars += bar("Holtzman shield", you.shieldOff > 0 ? `offline ${Math.ceil(you.shieldOff)} s` : you.shieldOn ? "ON" : score.generatorDown > 0 ? `no recharge ${Math.ceil(score.generatorDown)} s` : "off", you.shield / 100)
         + bar("Jetpack fuel", "", you.fuel / 100, "#d9a441")
         + bar("Worm attraction", danger, you.seismic, you.seismic > 0.66 ? "#ff4a2a" : "#d98a41");
     }
@@ -53,7 +53,8 @@ export function updateHud(s: Snapshot) {
     setHtml("bars", bars);
     setHtml("slots",
       slot("Left mouse", def.primary.name, 0) + slot("Right mouse", def.secondary.name, you.cd[1]) + slot("F", def.ability.name, you.cd[2])
-      + (you.faction === "harkonnen" ? slot("Q", "Shield", you.shieldOff) + slot("Space", "Jetpack", 0, you.fuel > 12) : slot("Shift", "Sand-ski", 0, !isRock(you.x, you.y))));
+      + (you.faction === "harkonnen" ? slot("Q", "Shield", you.shieldOff) + slot("Space", "Jetpack", 0, you.fuel > 12) : slot("Shift", "Sand-ski", 0, !isRock(you.x, you.y))
+        + (you.satchels > 0 ? slot("G", `Satchel ×${you.satchels}`, 0) : you.cls === "saboteur" ? slot("G", "Smoke Grenade", you.smokeCd) : "")));
   }
   $("alert").textContent = alertText(s);
   $("map").hidden = you.faction !== "harkonnen";

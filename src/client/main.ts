@@ -18,7 +18,7 @@ const FACTIONS: Record<Faction, { name: string; line: string; help: string }> = 
   },
   fremen: {
     name: "The Fremen", line: "Stealth, thumpers, worm riding",
-    help: "Win: destroy all three command outposts, or ride Shai-Hulud with two Sandriders into the fortress (north-west).\nWASD move, hold Shift to ski down dunes. Blue ripples at the screen edge point to vibrations.",
+    help: "Win: destroy all three command outposts, or ride Shai-Hulud with two Sandriders into the fortress (north-west).\nWASD move, hold Shift to ski down dunes, G throws smoke (Saboteur) or satchels looted from the freighter. Blue ripples at the screen edge point to vibrations.",
   },
   worm: {
     name: "Shai-Hulud", line: "One player. Everything is food",
@@ -151,7 +151,7 @@ setInterval(() => {
   input.reach = Math.hypot(dx, dy);
   input.fire = mouse.left; input.alt = mouse.right;
   input.jump = on("Space"); input.shift = on("ShiftLeft", "ShiftRight");
-  input.ability = on("KeyF"); input.interact = on("KeyE");
+  input.ability = on("KeyF"); input.interact = on("KeyE"); input.gadget = on("KeyG");
   send({ t: "input", i: input });
 }, 50);
 

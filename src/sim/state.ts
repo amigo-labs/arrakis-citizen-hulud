@@ -1,5 +1,5 @@
 import {
-  CLASSES, MATCH, NOISE, OUTPOST_HP, ROSTER, TEAM_SIZE, WORM,
+  CLASSES, GENERATOR, MATCH, NOISE, OUTPOST_HP, ROSTER, TEAM_SIZE, WORM,
   type ClassId, type DamageType, type Faction,
 } from "../shared/config.ts";
 import { CELL, COLS, FORTRESS, H, OUTPOSTS, ROWS, SIETCH, W, clamp, isRock, type Vec2 } from "../shared/map.ts";
@@ -19,6 +19,7 @@ export interface Player {
   revealedUntil: number; blindUntil: number; rootUntil: number; buffUntil: number;
   interactT: number; prevAlt: boolean;
   riding: boolean; balance: number;
+  satchels: number; smokeAt: number; prevGadget: boolean;
   stats: { kills: number; hidden: number; ride: number; deaths: number };
 }
 
@@ -69,6 +70,8 @@ export class Sim {
   salvageAt = 30;
   /** Sim time at which the charge in the Sietch goes off, or 0 if none is planted. */
   chargeAt = 0;
+  /** Sim time at which the fortress generator is rebuilt, or 0 while it runs. */
+  generatorAt = 0;
   storm: { x: number; y: number; r: number } | null = null;
   fx: Fx[] = [];
   feed: string[] = [];
@@ -93,6 +96,7 @@ export class Sim {
       }
     }
     for (const o of OUTPOSTS) this.addUnit("outpost", o.x, o.y, OUTPOST_HP);
+    this.addUnit("generator", FORTRESS.x, FORTRESS.y, GENERATOR.hp);
   }
 
   /** mulberry32: seeded so bot matches and tests are reproducible. */
@@ -112,6 +116,7 @@ export class Sim {
       shieldOffUntil: 0, camoUntil: 0, overUntil: 0, dashUntil: 0,
       revealedUntil: 0, blindUntil: 0, rootUntil: 0, buffUntil: 0,
       interactT: 0, prevAlt: false, riding: false, balance: 0,
+      satchels: 0, smokeAt: 0, prevGadget: false,
       stats: { kills: 0, hidden: 0, ride: 0, deaths: 0 },
     };
     this.spawn(p);
@@ -139,6 +144,7 @@ export class Sim {
     p.shieldOffUntil = p.camoUntil = p.overUntil = p.dashUntil = 0;
     p.revealedUntil = p.blindUntil = p.rootUntil = p.buffUntil = 0;
     p.interactT = 0; p.balance = 0;
+    p.satchels = 0; p.smokeAt = 0;
   }
 
   addUnit(kind: UnitKind, x: number, y: number, hp: number, owner = 0): Unit {
@@ -172,7 +178,7 @@ export class Sim {
   }
 
   inVeil(x: number, y: number): boolean {
-    return this.devices.some((d) => d.kind === "veil" && Math.hypot(x - d.x, y - d.y) < d.r);
+    return this.devices.some((d) => (d.kind === "veil" || d.kind === "smoke") && Math.hypot(x - d.x, y - d.y) < d.r);
   }
 
   /** Rock swallows vibration, and the Coriolis storm masks it. */

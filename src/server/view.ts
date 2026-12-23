@@ -41,6 +41,7 @@ function self(sim: Sim, p: Player, input: Input): SelfView {
     storm: sim.inStorm(p.x, p.y),
     seismic: r2(Math.min(1, sim.vibrationAt(p.x, p.y) / 14)),
     riding: p.riding, balance: r2(p.balance),
+    satchels: p.satchels, smokeCd: left(p.smokeAt),
   };
 }
 
@@ -70,7 +71,7 @@ export function snapshotFor(sim: Sim, me: Player): Snapshot {
     me.faction === "harkonnen" || u.kind === "outpost"
     || (worm ? (u.kind === "harvester" ? u.state !== "drop" : nearby(u.x, u.y, 350)) : nearby(u.x, u.y, 750)));
   const devices = sim.devices.filter((o) => {
-    if (o.kind === "vortex" || o.kind === "veil") return nearby(o.x, o.y, 900);
+    if (o.kind === "vortex" || o.kind === "veil" || o.kind === "smoke") return nearby(o.x, o.y, 900);
     if (worm) return o.kind === "thumper";
     if (me.faction === "fremen") return true;
     // Traps show up for Harkonnen only at arm's length.
@@ -101,6 +102,7 @@ export function snapshotFor(sim: Sim, me: Player): Snapshot {
       quota: Math.round(sim.quota), outposts: sim.units.filter((u) => u.kind === "outpost").length,
       wormStage: w.stage, soldiers: w.soldiers, harvesters: w.harvesters, ornithopters: w.ornithopters,
       ride: r1(w.rideTime), fuse: sim.chargeAt > 0 ? r1(sim.chargeAt - sim.time) : 0,
+      generatorDown: sim.generatorAt > 0 ? r1(sim.generatorAt - sim.time) : 0,
     },
   };
 

@@ -83,7 +83,7 @@ function bite(sim: Sim) {
   }
   let swallowed = 0;
   for (const u of [...sim.units]) {
-    if (u.kind === "outpost" || isRock(u.x, u.y) && u.kind !== "ornithopter") continue;
+    if (u.kind === "outpost" || u.kind === "generator" || isRock(u.x, u.y) && u.kind !== "ornithopter") continue;
     if (u.kind === "ornithopter" && !reachesAir) continue;
     if (u.kind === "harvester" && u.state === "drop") continue;
     if (dist(u, w) > r + 12) continue;
@@ -103,7 +103,7 @@ function bite(sim: Sim) {
     }
   }
   w.bestBreach = Math.max(w.bestBreach, swallowed);
-  sim.devices = sim.devices.filter((d) => d.kind === "vortex" || d.kind === "veil" || dist(d, w) > r);
+  sim.devices = sim.devices.filter((d) => d.kind === "vortex" || d.kind === "veil" || d.kind === "smoke" || dist(d, w) > r);
 
   if (w.stage >= 2 && sim.time >= w.staticAt) {
     w.staticAt = sim.time + WORM.staticCd;

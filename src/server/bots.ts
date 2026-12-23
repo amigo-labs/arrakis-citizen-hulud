@@ -295,6 +295,14 @@ export class Bots {
       const placed = sim.devices.some((d) => d.kind === "charge" && d.owner === p.id);
       input.alt = !p.prevAlt && (!placed || sim.tick % 8 < 2);
     }
+    // Satchels go onto the outpost; without them the saboteur covers the approach with smoke.
+    if (target && !p.prevGadget) {
+      const d = dist(p, target);
+      if (p.satchels > 0 ? d < 90 : p.cls === "saboteur" && d < 240) {
+        input.gadget = true;
+        if (p.satchels > 0) { input.aim = Math.atan2(target.y - p.y, target.x - p.x); input.reach = d; }
+      }
+    }
     if (p.cls === "sayyadina") {
       input.alt = sim.players.some((a) => a.alive && a.faction === "fremen" && dist(a, p) < 90 && a.hp < CLASSES[a.cls].hp * 0.7);
     }

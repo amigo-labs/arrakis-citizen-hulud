@@ -23,7 +23,7 @@ Bots fill every empty slot, so it also works alone. A match lasts up to 25 minut
 | **Move** | WASD, Shift sprint, Space jetpack | WASD, Shift sand-ski | mouse or A/D, S slow, Space dive |
 | **Left / right mouse** | weapons | weapons | breach / dune surge |
 | **F** | class ability | class ability | sand vortex (stage 3) |
-| **Special** | Q shield, E carryall or plant charge | E defuse, A/D balance on the worm | |
+| **Special** | Q shield, E carryall or plant charge | E defuse, G smoke or satchel, A/D balance on the worm | |
 
 Number keys pick the class for your next respawn. M mutes the sound.
 
@@ -36,8 +36,9 @@ The full design is in [docs/GAME_DESIGN_AND_TECH_SPEC.md](docs/GAME_DESIGN_AND_T
 - **Hook immunity (new rule):** 45 s after a ride ends before the worm can be hooked again.
 - Damage "kills" the worm only temporarily: it is driven underground for 25 s.
 - The ornithopter is an automatic escort, not a vehicle to fly. Command outposts do not move.
+- The fortress generator is a target for Fremen: while it is down (90 s), Harkonnen shields do not recharge.
 - Harvesters are also dispatched automatically, so a match works without an engineer.
-- Not implemented: smoke grenades, the fortress shield generator, freighter-specific loot (it gives +50% damage) and the adaptive soundtrack.
+- The soundtrack is synthesised and reacts only to what the player can perceive, so the heartbeat never betrays an unseen Fremen.
 
 `PrototypeSim.ts` from the spec was the starting point. Its thumper added energy every tick, which made it
 dependent on the tick rate; here it beats every 0.9 s.

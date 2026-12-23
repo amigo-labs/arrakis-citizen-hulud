@@ -1,3 +1,4 @@
+import { Music } from "./music.ts";
 import type { Fx, Snapshot } from "../shared/protocol.ts";
 
 /** Fully synthesised sound: no assets to load, which keeps LAN joins instant. */
@@ -7,6 +8,7 @@ export class Audio {
   private vacuum!: GainNode;
   private rumble!: GainNode;
   private noise!: AudioBuffer;
+  private music!: Music;
   muted = false;
 
   /** Must be called from a user gesture. */
@@ -25,6 +27,8 @@ export class Audio {
     this.loop(420, 0.035).connect(this.world); // desert wind
     this.rumble = this.loop(75, 0);
     this.rumble.connect(this.world);
+    // Behind the vacuum, so music also falls silent before a breach, but outside the shield's muffling.
+    this.music = new Music(ctx, this.vacuum);
   }
 
   private loop(cutoff: number, level: number): GainNode {
@@ -60,6 +64,7 @@ export class Audio {
     this.world.frequency.setTargetAtTime(s.you.shieldOn ? 480 : 16000, t, 0.08);
     const d = s.worm ? Math.hypot(s.worm.x - s.you.x, s.worm.y - s.you.y) : Infinity;
     this.rumble.gain.setTargetAtTime(s.you.faction === "worm" ? 0.3 : 0.9 * Math.max(0, 1 - d / 420), t, 0.15);
+    this.music.update(s);
     // Half a second of near-silence before the maw breaks through.
     const hush = s.worm?.state === "telegraph" && d < 450;
     this.vacuum.gain.setTargetAtTime(this.muted ? 0 : hush ? 0.03 : 0.5, t, hush ? 0.04 : 0.02);

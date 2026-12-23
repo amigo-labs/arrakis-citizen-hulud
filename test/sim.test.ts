@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { DT, MATCH, WORM, type ClassId } from "../src/shared/config.ts";
-import { CENTER, FORTRESS, H, OUTPOSTS, SIETCH, W, isRock } from "../src/shared/map.ts";
+import { DT, GADGET, GENERATOR, MATCH, WORM, type ClassId } from "../src/shared/config.ts";
+import { CENTER, FORTRESS, FREIGHTER, H, OUTPOSTS, SIETCH, W, isRock } from "../src/shared/map.ts";
 import { emptyInput, type Input } from "../src/shared/protocol.ts";
 import { Bots } from "../src/server/bots.ts";
-import { damagePlayer } from "../src/sim/combat.ts";
+import { canSee, damagePlayer, damageUnit } from "../src/sim/combat.ts";
 import { Sim, type Player } from "../src/sim/state.ts";
 import { stepSim } from "../src/sim/step.ts";
 import { tryHook } from "../src/sim/worm.ts";
@@ -214,6 +214,58 @@ describe("win conditions", () => {
     late.time = MATCH.duration - 0.1;
     run(late, 0.3);
     expect(late.end?.winner).toBe("worm");
+  });
+});
+
+describe("gadgets, freighter and generator", () => {
+  test("smoke hides Fremen from a distance until it clears", () => {
+    const sim = empty();
+    const s = byClass(sim, "saboteur"), viewer = { x: SAND.x + 200, y: SAND.y };
+    put(s, SAND.x, SAND.y);
+    expect(canSee(sim, viewer, s)).toBe(true);
+    hold(sim, s, { gadget: true });
+    run(sim, 1);
+    expect(sim.devices.filter((d) => d.kind === "smoke").length).toBe(1);
+    expect(canSee(sim, viewer, s)).toBe(false);
+    run(sim, GADGET.smokeTime);
+    expect(canSee(sim, viewer, s)).toBe(true);
+  });
+  test("freighter gives Fremen satchels and Harkonnen shield and damage tech", () => {
+    const sim = empty();
+    const f = byClass(sim, "trapper"), h = byClass(sim, "trooper");
+    put(f, FREIGHTER.x, FREIGHTER.y);
+    sim.salvageAt = 0;
+    run(sim, 0.1);
+    expect(f.satchels).toBe(GADGET.satchels);
+    expect(f.buffUntil).toBe(0);
+    put(f, SIETCH.x, SIETCH.y); put(h, FREIGHTER.x, FREIGHTER.y);
+    h.shield = 5; h.shieldOffUntil = 1e9; sim.salvageAt = 0;
+    run(sim, 0.1);
+    expect(h.shield).toBe(100);
+    expect(h.buffUntil).toBeGreaterThan(sim.time);
+  });
+  test("a held key throws one satchel, which goes off after its fuse", () => {
+    const sim = empty();
+    const f = byClass(sim, "trapper");
+    const post = sim.units.find((u) => u.kind === "outpost")!;
+    put(f, post.x + 60, post.y); f.hp = 1e6; f.satchels = 2;
+    hold(sim, f, { gadget: true, aim: Math.PI, reach: 60 });
+    run(sim, GADGET.satchelFuse - 0.5);
+    expect(f.satchels).toBe(1);
+    expect(post.hp).toBe(post.maxHp);
+    run(sim, 1);
+    expect(post.hp).toBeLessThan(post.maxHp - 200);
+  });
+  test("shields recharge only while the generator runs, and it is rebuilt", () => {
+    const sim = empty();
+    const p = byClass(sim, "trooper");
+    p.shield = 50;
+    damageUnit(sim, sim.units.find((u) => u.kind === "generator")!, 1e9);
+    run(sim, 2);
+    expect(p.shield).toBe(50);
+    run(sim, GENERATOR.rebuild);
+    expect(sim.units.some((u) => u.kind === "generator")).toBe(true);
+    expect(p.shield).toBeGreaterThan(50);
   });
 });
 

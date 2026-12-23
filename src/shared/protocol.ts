@@ -13,11 +13,13 @@ export interface Input {
   shield: boolean;
   ability: boolean;
   interact: boolean;
+  /** Fremen: satchel or smoke. */
+  gadget: boolean;
 }
 
 export const emptyInput = (): Input => ({
   mx: 0, my: 0, aim: 0, reach: 0, fire: false, alt: false,
-  jump: false, shift: false, shield: false, ability: false, interact: false,
+  jump: false, shift: false, shield: false, ability: false, interact: false, gadget: false,
 });
 
 export type ClientMsg =
@@ -32,13 +34,13 @@ export interface PlayerView {
   bot: boolean;
 }
 
-export type UnitKind = "harvester" | "turret" | "outpost" | "ornithopter";
+export type UnitKind = "harvester" | "turret" | "outpost" | "ornithopter" | "generator";
 export interface UnitView {
   id: number; kind: UnitKind; x: number; y: number; angle: number; hp: number; maxHp: number;
   state: string; timer: number; load: number;
 }
 
-export type DeviceKind = "thumper" | "tripwire" | "charge" | "quicksand" | "veil" | "vortex";
+export type DeviceKind = "thumper" | "tripwire" | "charge" | "quicksand" | "veil" | "vortex" | "smoke" | "satchel";
 export interface DeviceView { id: number; kind: DeviceKind; x: number; y: number; r: number }
 
 export type WormState = "under" | "telegraph" | "breach" | "recover" | "driven" | "ridden";
@@ -64,6 +66,7 @@ export interface SelfView {
   /** Local seismic signature 0..1 (Harkonnen "worm attraction" meter). */
   seismic: number;
   riding: boolean; balance: number;
+  satchels: number; smokeCd: number;
 }
 
 export interface Snapshot {
@@ -84,6 +87,8 @@ export interface Snapshot {
     quota: number; outposts: number; wormStage: number;
     soldiers: number; harvesters: number; ornithopters: number;
     ride: number; fuse: number;
+    /** Seconds until the fortress generator is rebuilt, 0 while it runs. */
+    generatorDown: number;
   };
   /** Bearings and strength of nearby vibrations; replaces the minimap for Fremen. */
   ripples?: { a: number; s: number }[];

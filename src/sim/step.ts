@@ -21,7 +21,7 @@ function stepInfantry(sim: Sim, p: Player, dt: number) {
   if (p.faction === "harkonnen") {
     const over = sim.time < p.overUntil;
     p.shieldOn = over || (input.shield && !jammed && sim.time >= p.shieldOffUntil && p.shield > 5);
-    if (!p.shieldOn && sim.time >= p.shieldOffUntil) p.shield = Math.min(100, p.shield + SHIELD.regen * dt);
+    if (!p.shieldOn && sim.time >= p.shieldOffUntil && sim.generatorAt === 0) p.shield = Math.min(100, p.shield + SHIELD.regen * dt);
 
     const wasAir = p.air;
     // Needs a small reserve to lift off, so an empty tank does not flicker.

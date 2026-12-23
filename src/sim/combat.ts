@@ -1,4 +1,4 @@
-import { CLASSES, MATCH, SHIELD, STORM, WORM, type DamageType, type Weapon } from "../shared/config.ts";
+import { CLASSES, GADGET, GENERATOR, MATCH, SHIELD, STORM, WORM, type DamageType, type Weapon } from "../shared/config.ts";
 import { angleDiff, clamp, dist, isRock, type Vec2 } from "../shared/map.ts";
 import type { Input } from "../shared/protocol.ts";
 import type { Player, Sim, Unit } from "./state.ts";
@@ -10,7 +10,7 @@ type Target =
   | { k: "unit"; u: Unit; x: number; y: number; r: number }
   | { k: "worm"; x: number; y: number; r: number };
 
-export const UNIT_RADIUS: Record<Unit["kind"], number> = { harvester: 34, turret: 12, outpost: 34, ornithopter: 18 };
+export const UNIT_RADIUS: Record<Unit["kind"], number> = { harvester: 34, turret: 12, outpost: 34, ornithopter: 18, generator: 26 };
 
 function enemyTargets(sim: Sim, owner: Player): Target[] {
   const out: Target[] = [];
@@ -71,6 +71,10 @@ export function damageUnit(sim: Sim, u: Unit, amount: number) {
   sim.units = sim.units.filter((o) => o !== u);
   if (u.kind === "harvester") sim.feed.push(`Harvester destroyed: ${Math.round(u.load)} spice lost`);
   if (u.kind === "ornithopter") sim.feed.push("Ornithopter shot down");
+  if (u.kind === "generator") {
+    sim.generatorAt = sim.time + GENERATOR.rebuild;
+    sim.feed.push("Fortress generator down: Harkonnen shields no longer recharge");
+  }
   if (u.kind === "outpost") {
     const left = sim.units.filter((o) => o.kind === "outpost").length;
     sim.feed.push(`Command outpost destroyed. ${left} left`);
@@ -275,13 +279,32 @@ function useAbility(sim: Sim, p: Player, input: Input): boolean {
   }
 }
 
+function useGadget(sim: Sim, p: Player, input: Input) {
+  const throwTo = (max: number) => {
+    const r = clamp(input.reach, 0, max);
+    return { x: p.x + Math.cos(p.aim) * r, y: p.y + Math.sin(p.aim) * r };
+  };
+  if (p.satchels > 0) {
+    p.satchels--;
+    const at = throwTo(GADGET.satchelReach);
+    sim.addDevice("satchel", at.x, at.y, 10, GADGET.satchelFuse, p.id);
+  } else if (p.cls === "saboteur" && sim.time >= p.smokeAt) {
+    p.smokeAt = sim.time + GADGET.smokeCd;
+    const at = throwTo(GADGET.smokeReach);
+    sim.addDevice("smoke", at.x, at.y, GADGET.smokeRadius, GADGET.smokeTime, p.id);
+  }
+}
+
 export function stepCombat(sim: Sim, dt: number) {
   for (const p of sim.players) {
     if (!p.alive || p.faction === "worm") continue;
     const input = sim.input(p);
     const altEdge = input.alt && !p.prevAlt;
     p.prevAlt = input.alt;
+    const gadgetEdge = input.gadget && !p.prevGadget;
+    p.prevGadget = input.gadget;
     if (p.riding) continue;
+    if (gadgetEdge && p.faction === "fremen") useGadget(sim, p, input);
     const def = CLASSES[p.cls];
     if (input.fire && sim.time >= p.cd[0]) {
       p.cd[0] = sim.time + def.primary.rate;
@@ -327,6 +350,7 @@ function stepDevices(sim: Sim, dt: number) {
     const owner = sim.player(d.owner);
     if (sim.time >= d.until) {
       sim.devices = sim.devices.filter((o) => o !== d);
+      if (d.kind === "satchel" && owner) explode(sim, d, GADGET.satchelBlast, GADGET.satchelDmg, GADGET.satchelStruct, owner);
       continue;
     }
     if (d.kind === "tripwire" && sim.time >= d.armedAt && owner) {
