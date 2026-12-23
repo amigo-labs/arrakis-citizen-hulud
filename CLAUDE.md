@@ -1,0 +1,23 @@
+# Arrakis: Citizen Hulud
+
+Asymmetric 1v5v6 multiplayer game (Shai-Hulud, Harkonnen, Fremen). The design bible is
+`docs/GAME_DESIGN_AND_TECH_SPEC.md`; read the relevant section before changing a mechanic.
+We are building **Track A** (2D browser prototype). Track B (Unreal Engine 5) exists only in the spec.
+
+## Commands
+- `bun install`, then `bun run dev`: http://localhost:3000 (LAN URLs are printed; `PORT` overrides)
+- `bun test` and `bun run typecheck`: both must pass before a commit
+- `bun run balance [matches]`: headless bot matches in parallel, prints win split. `bun run balance N -v` logs the match with seed N
+
+## Layout
+- `src/shared/`: `config.ts` (every tuning value and the class table), `map.ts` (terrain), `protocol.ts` (messages)
+- `src/sim/`: authoritative rules without I/O. `step.ts` runs a tick; `combat.ts`, `worm.ts`, `economy.ts` hold the systems
+- `src/server/`: `room.ts` (slots, input validation, restart), `view.ts` (per-player snapshots), `bots.ts`
+- `src/client/`: canvas renderer, HUD, synthesised audio, input
+
+## Rules
+- The server is authoritative. Clients send only `Input`; `parse()` in `room.ts` rebuilds every message field by field.
+- Asymmetric information is the game: anything a faction must not know is left out in `view.ts`, never just hidden in the client. Add a test in `test/room.test.ts`.
+- Bots may only use what their faction can perceive.
+- Use `sim.rand()` in `src/sim`, never `Math.random()`, so matches stay reproducible. Scale continuous effects by `dt`.
+- Rerun `bun run balance 80` after changing tuning values or bot behaviour.

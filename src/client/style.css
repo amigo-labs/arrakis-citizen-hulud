@@ -1,0 +1,53 @@
+:root { --accent: #e0a458; --ink: #f3e6cf; --panel: rgba(20, 13, 8, .72); color-scheme: dark; }
+body[data-faction="harkonnen"] { --accent: #8fb8d8; }
+body[data-faction="fremen"] { --accent: #e9c46a; }
+body[data-faction="worm"] { --accent: #ff8a3c; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #120b06; color: var(--ink); font: 15px/1.4 system-ui, sans-serif; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+
+#hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px #000; font-variant-numeric: tabular-nums; }
+#top { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); text-align: center; background: var(--panel); padding: 5px 16px 8px; }
+#clock { font-size: 26px; font-weight: 600; }
+#objective { font-size: 14px; color: var(--accent); }
+#feed { position: absolute; top: 14px; right: 16px; text-align: right; font-size: 13px; max-width: 34vw; }
+#feed div { background: var(--panel); padding: 2px 9px; margin-bottom: 3px; width: fit-content; margin-left: auto; animation: fade 7s forwards; }
+@keyframes fade { 75% { opacity: 1; } to { opacity: 0; } }
+#bars { position: absolute; left: 18px; bottom: 18px; width: 270px; display: grid; gap: 7px; background: var(--panel); padding: 10px 12px; }
+.bar { font-size: 12px; }
+.bar b { display: flex; justify-content: space-between; font-weight: 500; }
+.bar i { display: block; height: 7px; background: rgba(0, 0, 0, .5); margin-top: 2px; }
+.bar i::before { content: ""; display: block; height: 100%; width: calc(var(--v) * 100%); background: var(--c, var(--accent)); }
+#slots { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
+.slot { position: relative; overflow: hidden; background: var(--panel); padding: 7px 12px; min-width: 116px; font-size: 13px; }
+.slot kbd { display: block; font: 600 11px system-ui, sans-serif; color: var(--accent); }
+.slot.wait { opacity: .55; }
+.slot em { float: right; font-style: normal; margin-left: 8px; }
+#alert { position: absolute; top: 24%; width: 100%; text-align: center; font-size: 21px; font-weight: 600; white-space: pre-line; }
+#map { position: absolute; right: 16px; bottom: 18px; width: 240px; height: 150px; }
+
+#menu { position: fixed; inset: 0; display: grid; place-items: center; overflow: auto; padding: 24px; background: linear-gradient(#d9893aa8, #2b140880 45%, #120b06f0); }
+#join { width: min(760px, 100%); display: grid; gap: 16px; }
+h1 { margin: 0; font: 400 clamp(44px, 9vw, 84px)/.95 Georgia, serif; }
+h1 small { display: block; font-size: .36em; line-height: 1.5; color: #ffd9a0; }
+.name { display: flex; gap: 10px; align-items: center; }
+input { flex: 1; font: inherit; color: inherit; background: var(--panel); border: 1px solid #ffffff30; padding: 9px 12px; }
+#factions { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+#classes { display: flex; flex-wrap: wrap; gap: 8px; min-height: 38px; }
+button { font: inherit; color: inherit; background: var(--panel); border: 1px solid #ffffff30; padding: 9px 13px; cursor: pointer; text-align: left; }
+button:hover { border-color: var(--accent); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button[aria-checked="true"] { border-color: var(--accent); background: #000000b0; }
+button:disabled { opacity: .45; cursor: default; }
+#factions strong { display: block; font: 400 20px Georgia, serif; }
+#factions span { font-size: 13px; }
+#about { margin: 0; background: var(--panel); padding: 12px 14px; font-size: 14px; white-space: pre-line; min-height: 9.5em; }
+#go { background: var(--accent); color: #170d05; font-weight: 600; text-align: center; padding: 13px; }
+#status { margin: 0; font-size: 13px; min-height: 1.4em; }
+
+#chronicle { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 10px; padding: 24px; background: #120b06e0; font-family: Georgia, serif; }
+#chronicle h2 { font-size: 42px; font-weight: 400; margin: 0; color: var(--accent); }
+#chronicle p { margin: 0 0 14px; font-size: 19px; max-width: 56ch; }
+#chronicle q { font-size: 20px; font-style: italic; }
+@media (prefers-reduced-motion: reduce) { #feed div { animation-timing-function: step-end; } }

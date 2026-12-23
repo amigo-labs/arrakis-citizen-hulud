@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arrakis: Citizen Hulud</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud" hidden>
+  <div id="top"><span id="clock"></span><div id="objective"></div></div>
+  <div id="feed" aria-live="polite"></div>
+  <div id="bars"></div>
+  <div id="slots"></div>
+  <div id="alert" role="status"></div>
+  <canvas id="map" width="240" height="150"></canvas>
+</div>
+<main id="menu">
+  <form id="join">
+    <h1>Arrakis<small>Citizen Hulud</small></h1>
+    <label class="name">Name <input id="name" maxlength="18" autocomplete="off" placeholder="Stranger"></label>
+    <div id="factions" role="radiogroup" aria-label="Faction"></div>
+    <div id="classes" role="radiogroup" aria-label="Class"></div>
+    <p id="about"></p>
+    <button id="go">Enter the basin</button>
+    <p id="status" role="status">Connecting…</p>
+  </form>
+</main>
+<section id="chronicle" hidden></section>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>
