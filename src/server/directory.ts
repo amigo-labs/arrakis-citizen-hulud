@@ -16,7 +16,7 @@ export class Directory {
 
   constructor(private limit = 50, private now: () => number = Date.now) {}
 
-  /** Empty rooms are forgotten after ten minutes; busy ones report in regularly. */
+  /** Empty rooms are forgotten after ten minutes; rooms in use report in regularly. */
   private sweep() {
     for (const [code, r] of this.rooms) if (this.now() - r.seen > 600_000) this.rooms.delete(code);
   }
@@ -45,8 +45,9 @@ export class Directory {
   }
 
   report(code: string, free: Record<Faction, number>, humans: number) {
-    const r = this.rooms.get(code);
-    if (!r) return;
+    let r = this.rooms.get(code);
+    // Still in use although it was forgotten here: list it again, as a private room.
+    if (!r) this.rooms.set(code, (r = { code, open: false, free, humans, seen: 0 }));
     r.free = free;
     r.humans = humans;
     r.seen = this.now();

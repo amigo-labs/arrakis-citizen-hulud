@@ -90,7 +90,8 @@ export function snapshotFor(sim: Sim, me: Player): Snapshot {
       state: u.state, timer: r1(u.timer), load: Math.round(u.load), pilot: u.pilot, alarm: sim.time - u.hitAt < 6,
     })),
     devices: devices.map((o) => ({ id: o.id, kind: o.kind, x: r1(o.x), y: r1(o.y), r: o.r })),
-    shots: sim.shots.filter((s) => nearby(s.x, s.y, 700))
+    // A dart in flight would point an underground worm at the shooter.
+    shots: worm && !surfaced ? [] : sim.shots.filter((s) => nearby(s.x, s.y, 700))
       .map((s) => ({ x: r1(s.x), y: r1(s.y), z: r1(s.z), vx: Math.round(s.vx), vy: Math.round(s.vy), k: s.blast > 0 ? 1 : 0 })),
     fields: sim.fields.map((f) => ({ x: Math.round(f.x), y: Math.round(f.y), amount: Math.round(f.amount), r: f.r })),
     worm: seesWorm ? {
@@ -102,7 +103,7 @@ export function snapshotFor(sim: Sim, me: Player): Snapshot {
     } : null,
     storm: sim.storm && { x: Math.round(sim.storm.x), y: Math.round(sim.storm.y), r: sim.storm.r },
     salvage: sim.time >= sim.salvageAt,
-    fx: fxFor(sim, me, worm && !surfaced),
+    fx: fxFor(sim, me, worm && !surfaced, [...players, ...units]),
     score: {
       quota: Math.round(sim.quota), outposts: sim.units.filter((u) => u.kind === "outpost").length,
       wormStage: w.stage, soldiers: w.soldiers, harvesters: w.harvesters, ornithopters: w.ornithopters,
@@ -128,10 +129,12 @@ export function snapshotFor(sim: Sim, me: Player): Snapshot {
 }
 
 /** An underground worm hears big events but does not get muzzle flashes that would give away infantry on rock. */
-function fxFor(sim: Sim, me: Player, underground: boolean) {
+function fxFor(sim: Sim, me: Player, underground: boolean, seen: { x: number; y: number }[]) {
   const deep = new Set(["breach", "telegraph", "emp", "thump", "eat", "surge", "boom", "blow"]);
   return sim.fx
     .filter((f) => (underground ? deep.has(f.k) : true))
+    // Healing marks a body, so it is only shown together with that body.
+    .filter((f) => f.k !== "heal" || seen.some((o) => Math.hypot(o.x - f.x, o.y - f.y) < 3))
     .filter((f) => f.k === "blow" || Math.hypot(f.x - me.x, f.y - me.y) < 1000)
     .map((f) => ({
       ...f, x: Math.round(f.x), y: Math.round(f.y),

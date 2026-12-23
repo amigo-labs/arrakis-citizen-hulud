@@ -1,5 +1,5 @@
 import { CRAWL, MATCH, WORM } from "../shared/config.ts";
-import { FORTRESS, H, W, angleDiff, clamp, dist, ground, isRock } from "../shared/map.ts";
+import { FORTRESS, H, W, angleDiff, clamp, dist, ground, isRock, nearest } from "../shared/map.ts";
 import { breakShield, damagePlayer, damageUnit, kill } from "./combat.ts";
 import type { Player, Sim } from "./state.ts";
 
@@ -142,6 +142,16 @@ const SLIDE = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.1, -2.1, 2.6, -2
 function advance(sim: Sim, speed: number, dt: number) {
   const w = sim.worm;
   const fortressOpen = w.riders.length === 2 && w.rideTime >= MATCH.rideToWin;
+  if (isRock(w.x, w.y) && !fortressOpen) {
+    // A ride onto the fortress rock was broken off: the worm grinds its way back to the sand.
+    const out = nearest("sand", w.x, w.y, 700);
+    const d = out ? dist(w, out) : 0;
+    if (!out || d < 1) return;
+    const v = Math.min(d, speed * dt);
+    w.angle = Math.atan2(out.y - w.y, out.x - w.x);
+    w.x += ((out.x - w.x) / d) * v; w.y += ((out.y - w.y) / d) * v;
+    return;
+  }
   const blocked = (x: number, y: number) =>
     x < 20 || y < 20 || x > W - 20 || y > H - 20 || (isRock(x, y) && !(fortressOpen && dist({ x, y }, FORTRESS) < 560));
   // Slide along rock: take the free direction closest to the heading. The way back is always
@@ -214,7 +224,7 @@ function stepRide(sim: Sim, dt: number, struggle: number) {
   const driver = sim.player(w.riders[0])!;
   w.angle += clamp(angleDiff(w.angle, driver.aim), -1.7 * dt, 1.7 * dt);
   for (const p of sim.players) {
-    if (p.alive && p.faction === "harkonnen" && !p.air && !isRock(p.x, p.y) && dist(p, w) < 30) kill(sim, p, driver);
+    if (p.alive && p.faction === "harkonnen" && !p.air && !p.mount && !isRock(p.x, p.y) && dist(p, w) < 30) kill(sim, p, driver);
   }
   if (w.rideTime >= MATCH.rideToWin && dist(w, FORTRESS) < 230) {
     sim.fx.push({ k: "breach", x: w.x, y: w.y, r: 120 });
@@ -291,7 +301,7 @@ export function stepWorm(sim: Sim, dt: number) {
       if (diving) speed = WORM.diveSpeed;
       else if (input.my > 0.5) speed *= 0.5;
       w.hp = Math.min(WORM.hp[w.stage - 1], w.hp + 12 * dt);
-      if (input.fire && sim.time >= w.breachAt) {
+      if (input.fire && sim.time >= w.breachAt && !isRock(w.x, w.y)) {
         w.state = "telegraph";
         w.t = WORM.telegraph;
         sim.fx.push({ k: "telegraph", x: w.x, y: w.y, r: mawRadius(sim) });

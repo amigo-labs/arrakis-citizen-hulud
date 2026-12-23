@@ -61,6 +61,7 @@ describe("room", () => {
     const a = join(room, "fremen"), b = new Fake();
     room.add(b);
     room.handle(b, JSON.stringify({ t: "resume", token: a.last("joined")!.token }));
+    expect(a.last("expired")!.why).toBe("replaced");
     room.remove(a);
     expect(room.humans).toBe(1);
     expect(room.sim.player(b.playerId)!.bot).toBe(false);
@@ -86,6 +87,34 @@ describe("room", () => {
     now += 200_000; input(4, 0); room.tick();
     expect(room.humans).toBe(0);
     expect(c.last("expired")).toBeDefined();
+  });
+  test("survives messages with hostile values", () => {
+    for (const name of ['{"toString":1,"valueOf":1}', "[[]]", "null", "7"]) {
+      expect(parse(`{"t":"join","faction":"worm","name":${name}}`)).toMatchObject({ name: "Stranger" });
+    }
+  });
+  test("leaving and joining again does not beat the respawn timer", () => {
+    const room = new Room();
+    join(room, "harkonnen");
+    const c = join(room, "worm");
+    room.handle(c, '{"t":"leave"}');
+    for (const p of room.sim.players) if (p.faction === "fremen") { p.alive = false; p.respawnAt = 9; }
+    room.handle(c, '{"t":"join","faction":"fremen","name":"x"}');
+    expect(room.sim.player(c.playerId)!.alive).toBe(false);
+  });
+  test("a waiting host keeps a private room listed, until they have clearly gone", () => {
+    let now = 0;
+    const d = new Directory(5, () => now), room = new Room(() => now);
+    const code = d.create(false)!;
+    room.onChange = () => d.report(code, room.free(), room.humans);
+    const c = new Fake();
+    room.add(c);
+    for (; now < 900_000; now += 60_000) room.upkeep();
+    expect(d.has(code)).toBe(true);
+    for (; now < 2_400_000; now += 60_000) room.upkeep();
+    expect(c.last("expired")).toBeDefined();
+    expect(room.inUse).toBe(false);
+    expect(d.has(code)).toBe(false);
   });
   test("drops floods of messages", () => {
     const room = new Room(() => 1000);
@@ -200,6 +229,20 @@ describe("fog of war", () => {
     expect(moodOf(snapshotFor(sim, hark)).tension).toBe(1);
     fremen.camoUntil = 99;
     expect(moodOf(snapshotFor(sim, hark)).tension).toBe(0);
+  });
+  test("projectiles do not betray a shooter to the underground worm", () => {
+    const { sim, worm, fremen } = setup();
+    Object.assign(sim.worm, { x: 1600, y: 1150 });
+    sim.shots.push({ x: 1620, y: 1150, z: 30, vx: 0, vy: 0, vz: 0, ttl: 1, blast: 0, owner: fremen.id } as never);
+    expect(snapshotFor(sim, worm).shots).toEqual([]);
+  });
+  test("healing is only shown together with the healed body", () => {
+    const { sim, fremen, hark } = setup();
+    Object.assign(hark, { x: SIETCH.x + 260, y: SIETCH.y - 60, z: ground(SIETCH.x + 260, SIETCH.y - 60) });
+    Object.assign(fremen, { x: SIETCH.x, y: SIETCH.y, z: ground(SIETCH.x, SIETCH.y) });
+    sim.fx = [{ k: "heal", x: fremen.x, y: fremen.y }];
+    expect(snapshotFor(sim, hark).fx).toEqual([]);
+    expect(snapshotFor(sim, fremen).fx.length).toBe(1);
   });
   test("enemies behind a labyrinth wall are not sent", () => {
     const { sim, fremen, hark } = setup();

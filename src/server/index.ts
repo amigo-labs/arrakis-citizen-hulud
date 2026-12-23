@@ -35,8 +35,8 @@ function roomFor(code: string) {
 
 setInterval(() => {
   for (const [code, { room }] of rooms) {
-    if (!room.idle) room.onChange();
-    else if (!directory.has(code)) rooms.delete(code);
+    room.upkeep();
+    if (!room.inUse && !directory.has(code)) rooms.delete(code);
   }
 }, 30_000);
 

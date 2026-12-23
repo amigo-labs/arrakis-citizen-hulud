@@ -153,8 +153,9 @@ export type ServerMsg =
   | Snapshot
   | { t: "lobby"; free: Record<Faction, number>; humans: number }
   | { t: "joined"; id: number; faction: Faction; cls: ClassId; token: string; name: string }
-  /** The seat is gone: the resume token is too old, or its owner was idle for too long. */
-  | { t: "expired"; idle?: boolean }
+  /** The seat is gone: the resume token is too old, its owner was idle for too long,
+   *  or another tab took it over. */
+  | { t: "expired"; why?: "idle" | "replaced" }
   | { t: "board"; rows: ScoreRow[] }
   | { t: "error"; msg: string }
   | { t: "feed"; msg: string }

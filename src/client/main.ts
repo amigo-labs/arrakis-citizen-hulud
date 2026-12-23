@@ -167,7 +167,7 @@ function receive(m: ServerMsg) {
     case "expired":
       net.close(); free = null;
       history.replaceState(null, "", location.pathname);
-      toMenu(m.idle ? "You were away for five minutes, so a bot took your place." : "Your seat is gone. Start a new match.");
+      toMenu(m.why === "idle" ? "You were away for a while, so your place is free again." : m.why === "replaced" ? "This match continues in another tab." : "Your seat is gone. Start a new match.");
       break;
     case "joined":
       myId = m.id; busy = false;

@@ -57,10 +57,14 @@ export function moveBody(b: Body, input: Input, dt: number): boolean {
     b.vy += (my * speed - b.vy) * k;
   }
 
-  b.x = clamp(b.x + b.vx * dt, 8, W - 8);
-  b.y = clamp(b.y + b.vy * dt, 8, H - 8);
   b.z += b.vz * dt;
-  collideWalls(b, GEAR.radius);
+  // Small steps: a boosted body covers more than a wall's thickness in one tick.
+  const steps = Math.max(1, Math.ceil((Math.hypot(b.vx, b.vy) * dt) / 6));
+  for (let i = 0; i < steps; i++) {
+    b.x = clamp(b.x + (b.vx * dt) / steps, 8, W - 8);
+    b.y = clamp(b.y + (b.vy * dt) / steps, 8, H - 8);
+    collideWalls(b, GEAR.radius);
+  }
 
   const under = ground(b.x, b.y);
   // Walking downhill keeps contact; only real leaps and ledges count as airborne.

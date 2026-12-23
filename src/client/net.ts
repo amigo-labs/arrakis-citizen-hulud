@@ -200,7 +200,7 @@ export class Connection {
       if (m.t === "expired") {
         this.token = ""; this.save();
         // The room restarted under us: take a fresh seat in the same team.
-        if (!m.idle && this.wish) return this.send({ t: "join", ...this.wish });
+        if (!m.why && this.wish) return this.send({ t: "join", ...this.wish });
       }
       this.onMessage(m);
     };

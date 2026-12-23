@@ -414,6 +414,11 @@ function stepShots(sim: Sim, dt: number) {
       if (u <= at && Math.hypot(s.x + dx * u - t.x, s.y + dy * u - t.y) < t.r + 3 && z > t.z0 - 3 && z < t.z1 + 3) { struck = t; at = u; }
     }
     s.x += dx * at; s.y += dy * at; s.z += dz * at;
+    if (!struck && world < 1) {
+      // Burst just in front of the wall, so the blast stays on the side it came from.
+      const back = 2 / Math.max(1, Math.hypot(dx, dy, dz));
+      s.x -= dx * back; s.y -= dy * back; s.z -= dz * back;
+    }
     s.ttl -= step;
     const stopped = !!struck || world < 1;
     if (s.blast > 0) {

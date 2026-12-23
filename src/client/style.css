@@ -88,5 +88,5 @@ select { font: inherit; color: inherit; background: #120b06; border: 1px solid #
 #chronicle p { margin: 0 0 10px; font-size: 19px; max-width: 56ch; }
 #chronicle q { font-size: 20px; font-style: italic; }
 .awards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px 30px; width: min(900px, 92vw); }
-.tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px 34px; width: min(1050px, 92vw); margin: 14px 0; }
+.tables { display: grid; align-items: start; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px 34px; width: min(1050px, 92vw); margin: 14px 0; }
 @media (prefers-reduced-motion: reduce) { #feed div { animation-timing-function: step-end; } }

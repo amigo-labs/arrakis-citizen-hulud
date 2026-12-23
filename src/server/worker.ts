@@ -34,19 +34,13 @@ export class RoomObject extends DurableObject<Env> {
   private room = new Room();
   private wake = drive(this.room);
   private code = "";
-  private reportedAt = 0;
+  private upkeep: ReturnType<typeof setInterval> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    const report = () => {
-      this.reportedAt = Date.now();
-      ctx.waitUntil(lobby(env).report(this.code, this.room.free(), this.room.humans));
-    };
-    this.room.onChange = report;
+    this.room.onChange = () => ctx.waitUntil(lobby(env).report(this.code, this.room.free(), this.room.humans));
     this.room.onRecord = (m) => ctx.waitUntil(lobby(env).record(m));
-    this.keepListed = () => { if (Date.now() - this.reportedAt > 60_000) report(); };
   }
-  private keepListed: () => void;
 
   async fetch(req: Request): Promise<Response> {
     this.code = new URL(req.url).pathname.split("/").pop()!;
@@ -60,12 +54,18 @@ export class RoomObject extends DurableObject<Env> {
       if (typeof e.data !== "string") return;
       this.room.handle(client, e.data);
       this.wake();
-      this.keepListed();
     });
     const gone = () => this.room.remove(client);
     ws.addEventListener("close", () => { gone(); try { ws.close(); } catch { /* already closed */ } });
     ws.addEventListener("error", gone);
     this.room.add(client);
+    // Runs only while someone is connected, so an empty room can be evicted.
+    this.upkeep ??= setInterval(() => {
+      this.room.upkeep();
+      if (this.room.inUse) return;
+      clearInterval(this.upkeep!);
+      this.upkeep = null;
+    }, 60_000);
     return new Response(null, { status: 101, webSocket: outside });
   }
 }

@@ -151,7 +151,7 @@ export function showStats(s: Stats) {
   if (!s.matches) return;
   const pct = (f: Faction) => Math.round((s.wins[f] / s.matches) * 100);
   const total = Object.values(TEAM_SIZE).reduce((a, b) => a + b);
-  $("statsbody").innerHTML = `<p>${s.matches} matches, ${Math.round(s.minutes / s.matches)} minutes on average</p>`
+  $("statsbody").innerHTML = `<p>${s.matches} ${s.matches === 1 ? "match" : "matches"}, ${Math.round(s.minutes / s.matches)} minutes on average</p>`
     + (Object.keys(NAMES) as Faction[]).map((f) => `<div class="win" data-faction="${f}"><span>${NAMES[f]}</span><i style="--v:${pct(f) / 100}"></i><b>${pct(f)}%</b></div>`).join("")
     + `<table><thead><tr><th>Class</th><th>Kills</th><th>Deaths</th></tr></thead><tbody>`
     + Object.entries(s.classes).sort((a, b) => b[1]!.kills - a[1]!.kills).map(([c, v]) => `<tr><td>${CLASSES[c as keyof typeof CLASSES].name}</td><td>${v!.kills}</td><td>${v!.deaths}</td></tr>`).join("")

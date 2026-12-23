@@ -13,6 +13,8 @@ export interface Client {
   /** Message budget, refilled over time; anything beyond it is dropped. */
   budget?: number;
   budgetAt?: number;
+  /** When it connected; people who only look at the menu are let go after a while. */
+  since?: number;
 }
 
 /** A seat survives its connection for a while, so a dropped player can come back. */
@@ -23,6 +25,7 @@ const QUEUE_MAX = 4;
 const RATE = 60;
 /** Seats of people who left the keyboard go back to a bot. */
 const AFK = 300_000;
+const LOOKING = 1_200_000;
 
 /**
  * One 12-slot match. Bots hold every slot until a human takes it over. No runtime-specific APIs in here:
@@ -44,6 +47,7 @@ export class Room {
   }
 
   add(c: Client) {
+    c.since = this.now();
     this.clients.add(c);
     c.send(this.lobby());
   }
@@ -63,6 +67,21 @@ export class Room {
   /** Nobody is here and nobody may come back: the host can stop ticking. */
   get idle() {
     return this.seats.size === 0;
+  }
+
+  /** Someone is connected, seated or not: the room must stay listed. */
+  get inUse() {
+    return this.clients.size > 0 || this.seats.size > 0;
+  }
+
+  /** Called by the host about once a minute, also while nobody plays. */
+  upkeep() {
+    for (const c of [...this.clients]) {
+      if (this.seats.has(c.token) || this.now() - (c.since ?? 0) < LOOKING) continue;
+      c.send({ t: "expired", why: "idle" });
+      this.clients.delete(c);
+    }
+    if (this.inUse) this.onChange();
   }
 
   get humans() {
@@ -144,9 +163,14 @@ export class Room {
     // An empty room idles, so the first human always starts a fresh match.
     if (this.seats.size === 0) this.reset();
     const old = this.seats.get(c.token);
+    const current = old && this.sim.player(old.playerId);
+    if (old && current?.faction === faction) {
+      current.nextCls = cls;
+      return this.welcome(old, cls);
+    }
     const taken = new Set([...this.seats.values()].filter((s) => s !== old).map((s) => s.playerId));
     const open = this.sim.players.filter((p) => p.faction === faction && !taken.has(p.id));
-    const slot = open.find((p) => p.id === old?.playerId) ?? open.find((p) => p.cls === cls) ?? open[0];
+    const slot = open.find((p) => p.cls === cls && p.alive) ?? open.find((p) => p.alive) ?? open[0];
     if (!slot) return c.send({ t: "error", msg: "This faction is full." });
     if (old) this.drop(old);
     const seat: Seat = { token: crypto.randomUUID(), playerId: slot.id, name, client: c, until: 0, activeAt: this.now(), last: "" };
@@ -160,7 +184,11 @@ export class Room {
     const seat = this.seats.get(token);
     const p = seat && this.sim.player(seat.playerId);
     if (!seat || !p) return c.send({ t: "expired" });
-    if (seat.client && seat.client !== c) { seat.client.playerId = 0; seat.client.token = ""; }
+    if (seat.client && seat.client !== c) {
+      seat.client.send({ t: "expired", why: "replaced" });
+      seat.client.playerId = 0;
+      seat.client.token = "";
+    }
     this.connect(seat, c);
     p.bot = false;
     p.name = seat.name;
@@ -192,7 +220,8 @@ export class Room {
     p.name = name;
     p.nextCls = CLASSES[cls].faction === p.faction ? cls : ROSTER[p.faction][0];
     this.sim.inputs.set(p.id, emptyInput());
-    if (p.faction === "worm") return;
+    // A dead body waits for its respawn like everyone else, or leaving would beat the timer.
+    if (p.faction === "worm" || !p.alive) return;
     if (p.riding) this.sim.worm.riders = this.sim.worm.riders.filter((id) => id !== p.id);
     const craft = this.sim.units.find((u) => u.pilot === p.id);
     if (craft) craft.pilot = 0;
@@ -223,7 +252,7 @@ export class Room {
     const now = this.now();
     for (const s of [...this.seats.values()]) {
       if (s.client ? now - s.activeAt < AFK : now <= s.until) continue;
-      s.client?.send({ t: "expired", idle: true });
+      s.client?.send({ t: "expired", why: "idle" });
       this.drop(s);
       this.changed();
     }
@@ -277,7 +306,11 @@ export function drive(room: Room, now: () => number = Date.now) {
   const step = DT * 1000;
   const beat = () => {
     if (now() - last > 6 * step) last = now() - step;
-    while (now() - last >= step) { last += step; room.tick(); }
+    while (now() - last >= step) {
+      last += step;
+      // One broken match must not take the other rooms down with it.
+      try { room.tick(); } catch (e) { console.error("Tick failed:", e); }
+    }
     if (room.idle && timer) { clearInterval(timer); timer = null; }
   };
   return () => {
@@ -300,7 +333,7 @@ export function parse(raw: string): ClientMsg | null {
   if (m.t === "join") {
     if (typeof m.faction !== "string" || !Object.hasOwn(ROSTER, m.faction)) return null;
     const faction = m.faction as Faction;
-    const name = String(m.name ?? "").replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "").trim().slice(0, 18) || "Stranger";
+    const name = (typeof m.name === "string" ? m.name : "").replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "").trim().slice(0, 18) || "Stranger";
     return { t: "join", name, faction, cls: cls && CLASSES[cls].faction === faction ? cls : ROSTER[faction][0] };
   }
   if (m.t === "resume") return typeof m.token === "string" ? { t: "resume", token: m.token } : null;

@@ -309,6 +309,33 @@ describe("height and cover", () => {
       expect(Math.hypot(p.x - SIETCH.x, p.y - SIETCH.y)).toBeLessThanOrEqual(30);
     }
   });
+  test("a boosted trooper does not pass through a wall", () => {
+    for (let i = 0; i < 24; i++) {
+      const sim = empty();
+      const p = byClass(sim, "trooper"), a = (i / 24) * Math.PI * 2;
+      put(p, SIETCH.x + Math.cos(a) * 211, SIETCH.y + Math.sin(a) * 211);
+      hold(sim, p, { aim: a + Math.PI, ability: true });
+      for (let k = 0; k < 10; k++) {
+        const before = { x: p.x, y: p.y };
+        stepSim(sim, DT);
+        expect(wallBetween(before, p)).toBe(false);
+      }
+    }
+  });
+  test("a grenade on a wall does not hurt people behind it", () => {
+    for (let i = 0; i < 24; i++) {
+      const sim = empty();
+      const t = byClass(sim, "trooper"), f = byClass(sim, "trapper"), a = (i / 24) * Math.PI * 2;
+      put(t, SIETCH.x + Math.cos(a) * 235, SIETCH.y + Math.sin(a) * 235);
+      put(f, SIETCH.x + Math.cos(a) * 178, SIETCH.y + Math.sin(a) * 178);
+      if (!wallBetween(t, f)) continue;
+      hold(sim, t, { aim: a + Math.PI, alt: true, reach: 60 });
+      run(sim, 0.1);
+      hold(sim, t, {});
+      run(sim, 1.5);
+      expect(f.hp).toBe(124);
+    }
+  });
   test("a shot needs the right vertical aim", () => {
     for (const [pitch, hit] of [[0, true], [0.6, false]] as const) {
       const sim = empty();
@@ -358,6 +385,22 @@ describe("ornithopter and outposts", () => {
       expect(sim.worm.ornithopters).toBe(eaten ? 1 : 0);
       expect(p.alive).toBe(!eaten);
     }
+  });
+  test("a ridden worm does not crush a pilot overhead", () => {
+    const { sim, p } = boarded();
+    hold(sim, p, {});
+    wormAt(sim, p.x, p.y, "ridden");
+    const [a, b] = [byClass(sim, "sandrider"), byClass(sim, "fedaykin")];
+    a.riding = b.riding = true;
+    sim.worm.riders = [a.id, b.id];
+    run(sim, 0.3);
+    expect(p.alive).toBe(true);
+  });
+  test("a worm left on the fortress rock finds back to the sand", () => {
+    const sim = empty();
+    wormAt(sim, FORTRESS.x + 250, FORTRESS.y);
+    run(sim, 10);
+    expect(isRock(sim.worm.x, sim.worm.y)).toBe(false);
   });
   test("outposts crawl to another site and settle there", () => {
     const sim = empty();
