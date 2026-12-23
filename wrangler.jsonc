@@ -12,6 +12,8 @@
       { "name": "LOBBY", "class_name": "LobbyObject" }
     ]
   },
+  // Public addresses for branch builds: <branch>-<worker>.<account>.workers.dev
+  "preview_urls": true,
   // Branch builds get their own rooms and statistics; bindings are not inherited.
   "previews": {
     "durable_objects": {
