@@ -1,13 +1,14 @@
-import { CLASSES, WORM } from "../shared/config.ts";
+import { CLASSES, GEAR, WORM } from "../shared/config.ts";
 import {
-  CELL, COLS, FORTRESS, FREIGHTER, H, ROWS, SIETCH, W, angleDiff, clamp, dist, isRock, nearest, slope, type Vec2,
+  CELL, COLS, FORTRESS, FREIGHTER, H, ROWS, SIETCH, W, angleDiff, clamp, dist, ground, isRock, nearest, slope, traceWorld, wallBetween, type Vec2, type Vec3,
 } from "../shared/map.ts";
+import { navigate } from "./nav.ts";
 import { emptyInput, type Input } from "../shared/protocol.ts";
-import { canSee, UNIT_RADIUS } from "../sim/combat.ts";
+import { canSee, eye, UNIT_RADIUS } from "../sim/combat.ts";
 import type { Player, Sim, Unit } from "../sim/state.ts";
 import { wormSurfaced } from "../sim/worm.ts";
 
-interface Memory { goal: Vec2; until: number; side: number }
+interface Memory { goal: Vec2; until: number; side: number; rallyUntil: number }
 
 const blockedCell = Uint8Array.from({ length: COLS * ROWS }, (_, i) => {
   const x = ((i % COLS) + 0.5) * CELL, y = (Math.floor(i / COLS) + 0.5) * CELL;
@@ -69,7 +70,7 @@ export class Bots {
   private memory(sim: Sim, p: Player): Memory {
     let m = this.mem.get(p.id);
     if (!m) {
-      m = { goal: { x: p.x, y: p.y }, until: 0, side: sim.rand() * Math.PI * 2 };
+      m = { goal: { x: p.x, y: p.y }, until: 0, side: sim.rand() * Math.PI * 2, rallyUntil: 0 };
       this.mem.set(p.id, m);
     }
     return m;
@@ -138,19 +139,21 @@ export class Bots {
   }
 
   private moveTo(p: Player, input: Input, goal: Vec2, stop = 12) {
-    const d = dist(p, goal);
-    if (d < stop) return;
-    input.mx = (goal.x - p.x) / d;
-    input.my = (goal.y - p.y) / d;
+    if (dist(p, goal) < stop && !wallBetween(p, goal)) return;
+    const via = navigate(p, goal);
+    const d = Math.max(1, dist(p, via));
+    input.mx = (via.x - p.x) / d;
+    input.my = (via.y - p.y) / d;
     input.aim = Math.atan2(input.my, input.mx);
   }
 
-  private aimAt(sim: Sim, p: Player, input: Input, t: Vec2 & { vx?: number; vy?: number }, error = 0.06) {
+  private aimAt(sim: Sim, p: Player, input: Input, t: Vec3 & { vx?: number; vy?: number }, error = 0.06, height = GEAR.height / 2) {
     const speed = CLASSES[p.cls].primary.speed;
     const lead = speed ? dist(p, t) / speed : 0;
     const x = t.x + (t.vx ?? 0) * lead, y = t.y + (t.vy ?? 0) * lead;
     input.aim = Math.atan2(y - p.y, x - p.x) + (sim.rand() - 0.5) * 2 * error;
     input.reach = Math.hypot(x - p.x, y - p.y);
+    input.pitch = Math.atan2(t.z + height - (p.z + GEAR.eye), Math.max(10, input.reach)) + (sim.rand() - 0.5) * error * 0.6;
   }
 
   /** Distance to wormsign if the player could notice it. */
@@ -170,6 +173,18 @@ export class Bots {
     return true;
   }
 
+  /** Can a shot from p reach a building or vehicle? Otherwise the bot has to move closer. */
+  private clearShot(p: Player, u: Unit): boolean {
+    return traceWorld(eye(p), { x: u.x, y: u.y, z: u.z + 30 }) > 1 - (UNIT_RADIUS[u.kind] + 8) / Math.max(60, dist(p, u));
+  }
+
+  /** Sidestep while shooting, so bots are not standing targets. */
+  private strafe(sim: Sim, p: Player, input: Input, enemy: Vec2) {
+    const side = Math.sin(sim.time * 1.3 + p.id * 2) > 0 ? 1 : -1;
+    const a = Math.atan2(enemy.y - p.y, enemy.x - p.x) + (side * Math.PI) / 2;
+    input.mx = Math.cos(a); input.my = Math.sin(a);
+  }
+
   private orbit(sim: Sim, m: Memory, c: Vec2, r: number): Vec2 {
     const a = m.side + sim.time * 0.12;
     return { x: clamp(c.x + Math.cos(a) * r, 20, W - 20), y: clamp(c.y + Math.sin(a) * r, 20, H - 20) };
@@ -183,6 +198,7 @@ export class Bots {
     const def = CLASSES[p.cls];
     const harvesters = sim.units.filter((u) => u.kind === "harvester");
     const posts = sim.units.filter((u) => u.kind === "outpost");
+    const alarm = posts.filter((o) => sim.time - o.hitAt < 10).sort((a, b) => dist(a, p) - dist(b, p))[0];
     const raiding = (p.cls === "incinerator" || p.cls === "trooper") && sim.time % 600 > 480;
 
     let goal: Vec2 = this.orbit(sim, m, posts[p.id % Math.max(1, posts.length)] ?? FORTRESS, 70);
@@ -190,6 +206,8 @@ export class Bots {
       goal = SIETCH;
       if (dist(p, SIETCH) < 40 && sim.chargeAt === 0) input.interact = true;
       if (sim.chargeAt > 0) goal = this.orbit(sim, m, SIETCH, 90);
+    } else if (alarm && (p.cls === "trooper" || p.cls === "recon")) {
+      goal = this.orbit(sim, m, alarm, 75);
     } else if (harvesters.length > 0 && p.cls !== "recon") {
       const h = harvesters.reduce((a, b) => (dist(a, p) < dist(b, p) ? a : b));
       goal = this.orbit(sim, m, h, p.cls === "engineer" ? 55 : 105);
@@ -204,15 +222,23 @@ export class Bots {
     const wormD = this.wormNear(sim, p);
     const onSand = !isRock(p.x, p.y);
     if (enemy && !input.interact) {
-      this.aimAt(sim, p, input, enemy, 0.1);
+      this.aimAt(sim, p, input, enemy, 0.12);
       input.fire = true;
       if (p.cls === "trooper" || p.cls === "incinerator") input.alt = dist(p, enemy) < 200;
+      if (p.cls !== "incinerator" && dist(p, enemy) < def.primary.range * 0.6) this.strafe(sim, p, input, enemy);
+      if (p.hp < def.hp * 0.35 && p.cls !== "incinerator") {
+        // Badly hurt: break contact towards the nearest outpost guns.
+        const { aim, pitch } = input;
+        this.moveTo(p, input, posts.reduce((a: Vec2, b) => (dist(b, p) < dist(a, p) ? b : a), FORTRESS), 40);
+        Object.assign(input, { aim, pitch });
+        input.shift = true;
+      }
       if (p.cls === "incinerator") { this.moveTo(p, input, enemy, 60); this.aimAt(sim, p, input, enemy); }
       // The shield dilemma: worth it under fire, suicidal with wormsign close by.
       input.shield = dist(p, enemy) < 260 && (wormD > 260 || !onSand);
       if (p.cls === "incinerator" && dist(p, enemy) < 90 && !onSand) input.ability = true;
     } else if (wormSurfaced(sim) && dist(p, sim.worm) < def.primary.range) {
-      this.aimAt(sim, p, input, sim.worm);
+      this.aimAt(sim, p, input, { x: sim.worm.x, y: sim.worm.y, z: ground(sim.worm.x, sim.worm.y) + 12 });
       input.fire = true;
     }
     if (p.cls === "commander" && (enemy || harvesters.some((h) => h.state === "evac"))) input.ability = true;
@@ -225,7 +251,7 @@ export class Bots {
       if (rock) { const aim = input.aim; this.moveTo(p, input, rock); input.aim = aim; }
       input.jump = true; input.shift = true;
     } else if (dist(p, goal) > 160) {
-      input.jump = p.fuel > (p.air ? 5 : 80);
+      input.jump = p.fuel > (p.air ? 5 : 80) && sim.alt(p) < 34;
     }
     this.dodgeBreach(sim, p, input);
     return input;
@@ -269,10 +295,13 @@ export class Bots {
 
     const attacking = target && goal === target;
     if (attacking) stop = clamp(def.primary.range * 0.6, 30, 200);
+    if (attacking && !this.clearShot(p, target)) stop = 40;
     this.moveTo(p, input, goal, stop);
+    if (attacking && !enemy) this.rally(sim, p, m, input, target);
 
     if (enemy && !input.interact) {
       const d = dist(p, enemy);
+      if (p.cls !== "fedaykin" && p.cls !== "sandrider" && d < def.primary.range * 0.5) this.strafe(sim, p, input, enemy);
       if (p.cls === "fedaykin") {
         this.moveTo(p, input, enemy, 14);
         input.ability = d < 130 && d > 40;
@@ -285,13 +314,13 @@ export class Bots {
       this.aimAt(sim, p, input, enemy);
       if (abilityWasThumper) input.reach = 0;
       input.fire = d < def.primary.range;
-    } else if (attacking && target && dist(p, target) - UNIT_RADIUS.outpost < def.primary.range) {
-      this.aimAt(sim, p, input, target, 0.02);
+    } else if (attacking && target && dist(p, target) - UNIT_RADIUS.outpost < def.primary.range && this.clearShot(p, target)) {
+      this.aimAt(sim, p, input, target, 0.02, 24);
       input.fire = true;
     }
     if (p.cls === "saboteur" && target && dist(p, target) < 95) {
       this.moveTo(p, input, target, 40);
-      this.aimAt(sim, p, input, target, 0);
+      this.aimAt(sim, p, input, target, 0, 0);
       const placed = sim.devices.some((d) => d.kind === "charge" && d.owner === p.id);
       input.alt = !p.prevAlt && (!placed || sim.tick % 8 < 2);
     }
@@ -316,6 +345,15 @@ export class Bots {
     return input;
   }
 
+  /** Attack in waves: wait outside gun range until a few others have caught up. */
+  private rally(sim: Sim, p: Player, m: Memory, input: Input, target: Unit) {
+    const d = dist(p, target);
+    if (d > 520 || d < 320) return;
+    const friends = sim.players.filter((a) => a.alive && a.faction === "fremen" && dist(a, target) < 540).length;
+    if (sim.time > m.rallyUntil + 40) m.rallyUntil = sim.time + 15;
+    if (friends < 3 && sim.time < m.rallyUntil) input.mx = input.my = 0;
+  }
+
   /** Sandriders need a partner, so dead bots retrain once the worm is worth riding. */
   private pickClass(sim: Sim, p: Player) {
     const team = sim.players.filter((f) => f.faction === "fremen");
@@ -327,7 +365,7 @@ export class Bots {
     const w = sim.worm;
     if (Math.abs(p.balance) > 0.55 && sim.rand() < 0.68) input.mx = -Math.sign(p.balance);
     // Circle on open sand until the Maker is broken in, then charge the fortress.
-    const goal = w.rideTime > 30 ? FORTRESS : { x: 1150, y: 560 };
+    const goal = w.rideTime > 30 ? FORTRESS : { x: 1500, y: 720 };
     input.aim = dist(w, goal) < 150 && goal !== FORTRESS ? w.angle + 1 : this.wormPath(w, w.angle, goal);
     if (w.rideTime >= 45) input.aim = Math.atan2(FORTRESS.y - w.y, FORTRESS.x - w.x);
     return input;

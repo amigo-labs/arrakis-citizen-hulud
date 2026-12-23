@@ -9,7 +9,11 @@ export class Audio {
   private rumble!: GainNode;
   private noise!: AudioBuffer;
   private music!: Music;
+  /** 0..1, from the settings. */
+  volume = 0.7;
   muted = false;
+  /** Where the current sound sits between left and right. */
+  private out: AudioNode | null = null;
 
   /** Must be called from a user gesture. */
   start() {
@@ -40,13 +44,13 @@ export class Audio {
     return g;
   }
 
-  private burst(vol: number, cutoff: number, len: number, delay = 0, out: AudioNode = this.world) {
+  private burst(vol: number, cutoff: number, len: number, delay = 0) {
     const ctx = this.ctx!, t = ctx.currentTime + delay;
     const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
     const f = ctx.createBiquadFilter(); f.type = "lowpass";
     f.frequency.setValueAtTime(cutoff, t); f.frequency.exponentialRampToValueAtTime(60, t + len);
     const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + len);
-    src.connect(f).connect(g).connect(out); src.start(t, Math.random()); src.stop(t + len);
+    src.connect(f).connect(g).connect(this.out ?? this.world); src.start(t, Math.random()); src.stop(t + len);
   }
 
   private tone(vol: number, from: number, to: number, len: number, type: OscillatorType = "sine") {
@@ -54,7 +58,7 @@ export class Audio {
     const o = ctx.createOscillator(); o.type = type;
     o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
     const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + len);
-    o.connect(g).connect(this.world); o.start(t); o.stop(t + len);
+    o.connect(g).connect(this.out ?? this.world); o.start(t); o.stop(t + len);
   }
 
   update(s: Snapshot) {
@@ -67,10 +71,15 @@ export class Audio {
     this.music.update(s);
     // Half a second of near-silence before the maw breaks through.
     const hush = s.worm?.state === "telegraph" && d < 450;
-    this.vacuum.gain.setTargetAtTime(this.muted ? 0 : hush ? 0.03 : 0.5, t, hush ? 0.04 : 0.02);
+    this.vacuum.gain.setTargetAtTime(this.muted ? 0 : (hush ? 0.05 : 0.8) * this.volume, t, hush ? 0.04 : 0.02);
   }
 
-  play(fx: Fx[], s: Snapshot) {
+  /** Silence outside a match. */
+  quiet() {
+    if (this.ctx) this.vacuum.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
+  }
+
+  play(fx: Fx[], s: Snapshot, yaw: number) {
     if (!this.ctx) return;
     // Fremen hear twice as far.
     const range = s.you.faction === "fremen" ? 900 : 450;
@@ -79,6 +88,10 @@ export class Audio {
       const d = Math.hypot(f.x - s.you.x, f.y - s.you.y);
       const v = Math.max(0, 1 - d / (f.k === "breach" || f.k === "blow" ? 1400 : range));
       if (v <= 0) continue;
+      const pan = this.ctx.createStereoPanner();
+      pan.pan.value = d < 8 ? 0 : Math.sin(Math.atan2(f.y - s.you.y, f.x - s.you.x) - yaw) * 0.8;
+      pan.connect(this.world);
+      this.out = pan;
       switch (f.k) {
         case "shot": if (shots++ < 4) this.burst(0.16 * v, 3200, 0.09); break;
         case "flame": case "acid": this.burst(0.09 * v, 1300, 0.16); break;
@@ -94,5 +107,6 @@ export class Audio {
         case "shield": this.tone(0.06 * v, 300, 220, 0.1, "square"); break;
       }
     }
+    this.out = null;
   }
 }

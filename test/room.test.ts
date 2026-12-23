@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import type { ServerMsg, Snapshot } from "../src/shared/protocol.ts";
+import { CODE, Directory } from "../src/server/directory.ts";
+import type { MatchRecord, ServerMsg, Snapshot } from "../src/shared/protocol.ts";
 import { parse, Room, type Client } from "../src/server/room.ts";
 import { snapshotFor } from "../src/server/view.ts";
 import { moodOf } from "../src/client/music.ts";
+import { ground, SIETCH } from "../src/shared/map.ts";
 import { Sim } from "../src/sim/state.ts";
 
 class Fake implements Client {
-  playerId = 0; name = ""; log: ServerMsg[] = [];
+  playerId = 0; name = ""; token = ""; log: ServerMsg[] = [];
   send(m: ServerMsg) { this.log.push(m); }
   last<T extends ServerMsg["t"]>(t: T) { return this.log.findLast((m) => m.t === t) as Extract<ServerMsg, { t: T }> | undefined; }
 }
@@ -18,7 +20,7 @@ const join = (room: Room, faction: string, cls?: string) => {
 };
 
 describe("room", () => {
-  test("seats 12 humans, rejects the 13th, returns slots to bots", () => {
+  test("seats 12 humans, rejects the 13th, frees a seat when someone leaves", () => {
     const room = new Room();
     const all = [...Array(5)].map(() => join(room, "harkonnen"))
       .concat([...Array(6)].map(() => join(room, "fremen")), join(room, "worm"));
@@ -26,9 +28,71 @@ describe("room", () => {
     const extra = join(room, "worm");
     expect(extra.playerId).toBe(0);
     expect(extra.last("error")).toBeDefined();
-    room.remove(all[11]);
+    room.handle(all[11], '{"t":"leave"}');
     expect(room.sim.players.find((p) => p.faction === "worm")!.bot).toBe(true);
     expect(extra.last("lobby")!.free.worm).toBe(1);
+  });
+  test("a dropped player keeps the seat for a minute and can resume", () => {
+    let now = 1000;
+    const room = new Room(() => now);
+    const keeper = join(room, "harkonnen"), c = join(room, "worm");
+    const token = c.last("joined")!.token, id = c.playerId;
+    room.remove(c);
+    room.tick();
+    expect(room.sim.player(id)!.bot).toBe(true);
+    expect(keeper.last("lobby")!.free.worm).toBe(0);
+    const back = new Fake();
+    room.add(back);
+    room.handle(back, JSON.stringify({ t: "resume", token }));
+    expect(back.last("joined")!.id).toBe(id);
+    expect(room.sim.player(id)!.bot).toBe(false);
+
+    room.remove(back);
+    now += 61_000;
+    room.tick();
+    expect(keeper.last("lobby")!.free.worm).toBe(1);
+    const late = new Fake();
+    room.add(late);
+    room.handle(late, JSON.stringify({ t: "resume", token }));
+    expect(late.last("expired")).toBeDefined();
+  });
+  test("a second connection with the same token replaces the first", () => {
+    const room = new Room();
+    const a = join(room, "fremen"), b = new Fake();
+    room.add(b);
+    room.handle(b, JSON.stringify({ t: "resume", token: a.last("joined")!.token }));
+    room.remove(a);
+    expect(room.humans).toBe(1);
+    expect(room.sim.player(b.playerId)!.bot).toBe(false);
+  });
+  test("applies one input per tick in order and acknowledges it", () => {
+    const room = new Room();
+    const c = join(room, "harkonnen");
+    for (const seq of [1, 2, 3]) room.handle(c, JSON.stringify({ t: "input", i: { mx: 1, seq } }));
+    for (const seq of [1, 2, 3, 3]) {
+      room.tick();
+      expect(c.last("snap")!.you.ack).toBe(seq);
+    }
+  });
+  test("frees the seat of someone who has walked away from the keyboard", () => {
+    let now = 1000;
+    const room = new Room(() => now);
+    const c = join(room, "worm");
+    const input = (seq: number, mx: number) => room.handle(c, JSON.stringify({ t: "input", i: { mx, seq } }));
+    input(1, 1);
+    now += 200_000; input(2, 0); room.tick();
+    now += 200_000; input(3, 0); room.tick();
+    expect(room.humans).toBe(1);
+    now += 200_000; input(4, 0); room.tick();
+    expect(room.humans).toBe(0);
+    expect(c.last("expired")).toBeDefined();
+  });
+  test("drops floods of messages", () => {
+    const room = new Room(() => 1000);
+    const c = join(room, "harkonnen");
+    for (let i = 0; i < 500; i++) room.handle(c, '{"t":"class","cls":"engineer"}');
+    room.handle(c, '{"t":"class","cls":"recon"}');
+    expect(room.sim.player(c.playerId)!.nextCls).toBe("engineer");
   });
   test("idles without humans and sends snapshots with them", () => {
     const room = new Room();
@@ -49,6 +113,42 @@ describe("room", () => {
     room.tick(); room.tick();
     expect(room.sim.end).toBeNull();
     expect(room.sim.player(c.playerId)!.bot).toBe(false);
+  });
+  test("records a finished match without names", () => {
+    const room = new Room();
+    const records: MatchRecord[] = [];
+    room.onRecord = (r) => records.push(r);
+    join(room, "fremen");
+    room.sim.time = 1e6;
+    room.tick();
+    expect(records.length).toBe(1);
+    expect(records[0].humans).toEqual({ harkonnen: 0, fremen: 1, worm: 0 });
+    expect(JSON.stringify(records)).not.toContain("Test");
+  });
+});
+
+describe("directory", () => {
+  test("quick play fills the busiest open room and skips private and full ones", () => {
+    const d = new Directory();
+    const hidden = d.create(false)!, a = d.quick("fremen")!;
+    expect(a).not.toBe(hidden);
+    const b = d.create(true)!;
+    d.report(b, { harkonnen: 1, fremen: 6, worm: 0 }, 5);
+    expect(d.quick("fremen")).toBe(b);
+    expect(d.quick("worm")).toBe(a);
+    d.report(b, { harkonnen: 0, fremen: 0, worm: 0 }, 12);
+    expect(d.quick("fremen")).toBe(a);
+  });
+  test("forgets abandoned rooms and refuses more than the limit", () => {
+    let now = 0;
+    const d = new Directory(2, () => now);
+    const code = d.create(false)!;
+    d.create(false);
+    expect(CODE.test(code)).toBe(true);
+    expect(d.create(false)).toBeNull();
+    now = 700_000;
+    expect(d.has(code)).toBe(false);
+    expect(d.create(false)).not.toBeNull();
   });
 });
 
@@ -74,8 +174,8 @@ describe("fog of war", () => {
 
   test("the worm does not receive still or rock-bound infantry", () => {
     const { sim, fremen, hark, worm } = setup();
-    Object.assign(sim.worm, { x: 1280, y: 960 }); worm.x = 1280; worm.y = 960;
-    Object.assign(fremen, { x: 1300, y: 940, vx: 0, vy: 0 });
+    Object.assign(sim.worm, { x: 1600, y: 1150 }); worm.x = 1600; worm.y = 1150;
+    Object.assign(fremen, { x: 1620, y: 1130, z: ground(1620, 1130), vx: 0, vy: 0 });
     expect(sees(snapshotFor(sim, worm), fremen.id)).toBe(false);
     fremen.vx = 90;
     expect(sees(snapshotFor(sim, worm), fremen.id)).toBe(true);
@@ -83,8 +183,8 @@ describe("fog of war", () => {
   });
   test("camouflaged Fremen and the vibration field are not leaked to Harkonnen", () => {
     const { sim, fremen, hark } = setup();
-    Object.assign(hark, { x: 1280, y: 960 });
-    Object.assign(fremen, { x: 1400, y: 960, vx: 0, vy: 0 });
+    Object.assign(hark, { x: 1600, y: 1150, z: ground(1600, 1150) });
+    Object.assign(fremen, { x: 1660, y: 1150, z: ground(1660, 1150), vx: 0, vy: 0 });
     expect(sees(snapshotFor(sim, hark), fremen.id)).toBe(true);
     fremen.camoUntil = 99;
     const snap = snapshotFor(sim, hark);
@@ -94,11 +194,17 @@ describe("fog of war", () => {
   });
   test("tension music plays for a visible stalker but does not betray a camouflaged one", () => {
     const { sim, fremen, hark } = setup();
-    sim.addUnit("harvester", 1280, 960, 1400).state = "harvest";
-    Object.assign(hark, { x: 1180, y: 960 });
-    Object.assign(fremen, { x: 1310, y: 960, vx: 0, vy: 0 });
+    sim.addUnit("harvester", 1600, 1150, 1400).state = "harvest";
+    Object.assign(hark, { x: 1550, y: 1150, z: ground(1550, 1150) });
+    Object.assign(fremen, { x: 1625, y: 1150, z: ground(1625, 1150), vx: 0, vy: 0 });
     expect(moodOf(snapshotFor(sim, hark)).tension).toBe(1);
     fremen.camoUntil = 99;
     expect(moodOf(snapshotFor(sim, hark)).tension).toBe(0);
+  });
+  test("enemies behind a labyrinth wall are not sent", () => {
+    const { sim, fremen, hark } = setup();
+    Object.assign(hark, { x: SIETCH.x + 260, y: SIETCH.y - 60, z: ground(SIETCH.x + 260, SIETCH.y - 60) });
+    Object.assign(fremen, { x: SIETCH.x, y: SIETCH.y, z: ground(SIETCH.x, SIETCH.y), vx: 0, vy: 0 });
+    expect(sees(snapshotFor(sim, hark), fremen.id)).toBe(false);
   });
 });

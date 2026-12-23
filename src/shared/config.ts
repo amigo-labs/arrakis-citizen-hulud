@@ -45,19 +45,40 @@ export const MOVE = {
   fremenWalk: 95, fremenDash: 200,
   skiGravity: 420, skiDrag: 0.35, skiMax: 270,
   fuelDrain: 28, fuelRegen: 14,
+  gravity: 130, maxFall: 90, climb: 42, thrust: 330, ceiling: 70,
 };
+
+/** Body dimensions. People are drawn at heroic scale: 16 units tall. */
+export const GEAR = { radius: 7, height: 16, eye: 13 };
+
+/** Ornithopter: escorts the commander by itself until a Harkonnen boards it with E. */
+export const ORNI = {
+  hp: 420, escortTime: 40, flightTime: 100, boardRange: 45,
+  speed: 190, climb: 55, minAlt: 18, maxAlt: 130, escortAlt: 48,
+  gun: { dmg: 11, rate: 0.1, range: 420 }, rocket: { dmg: 70, rate: 2.2, range: 420, speed: 330, blast: 48 },
+};
+
+/** Command outposts pack up and crawl to another rock from time to time. */
+export const CRAWL = { every: 300, stagger: 95, speed: 17, breachDamage: 900 };
+
+/** How many ticks into the past the server rewinds targets for a shooter's latency. */
+export const REWIND_TICKS = 8;
 
 export const SHIELD = { absorb: 0.5, regen: 7, breakTime: 6 };
 
 export const WORM = {
   length: [80, 200, 400],
   hp: [600, 1000, 1500],
+  /** Body radius per stage; riders stand on top of it. */
+  radius: [21, 27, 34],
   speed: 210, breachSpeed: 340, diveSpeed: 165, telegraphSpeed: 120, riddenSpeed: 150,
   turn: 2.2,
   telegraph: 0.5, breach: 1.1, recover: 0.9, breachCd: 5,
   mawRadius: 40, mawMomentumBonus: 15,
   /** Dive momentum needed to snatch jetpackers and ornithopters out of the air. */
   airMomentum: 0.6,
+  /** Height above ground the maw reaches, without and with full momentum. */
+  reachBase: 12, reachMomentum: 70,
   drivenTime: 25,
   surgeTime: 1.6, surgeCd: 12, surgeRadius: 120,
   staticCd: 20, staticRadius: 100, staticOff: 5,
@@ -72,11 +93,11 @@ export const WORM = {
 };
 
 export const ECON = {
-  harvesterHp: 1400, harvesterLoad: 1250, harvestRate: 15,
+  harvesterHp: 1400, harvesterLoad: 1250, harvestRate: 14,
   dropTime: 6, evacTime: 60,
   autoInterval: 20, autoMax: 2, engineerMax: 3,
   blowInterval: 240, blowAmount: 5000,
-  minorInterval: 70, minorAmount: 1500, maxFields: 6,
+  minorInterval: 60, minorAmount: 1500, maxFields: 7,
   salvageInterval: 60, salvageBuff: 25,
 };
 
@@ -91,7 +112,7 @@ export const GADGET = {
 /** Fortress generator: while it is down, personal shields do not recharge. */
 export const GENERATOR = { hp: 2500, rebuild: 90 };
 
-export const OUTPOST_HP = 14500;
+export const OUTPOST_HP = 11000;
 
 export type WeaponKind =
   | "hitscan" | "projectile" | "melee" | "cone"
@@ -160,37 +181,37 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     ability: { name: "Ornithopter & Carryall", cd: 60, hint: "Gunship escort, carryalls work double speed" },
   },
   fedaykin: {
-    id: "fedaykin", name: "Fedaykin Warrior", faction: "fremen", hp: 110,
+    id: "fedaykin", name: "Fedaykin Warrior", faction: "fremen", hp: 130,
     primary: { name: "Crysknife", kind: "melee", dmg: 48, rate: 0.5, range: 34, type: "slow" },
     secondary: { name: "Poison Dart", kind: "projectile", dmg: 20, rate: 0.9, range: 240, speed: 330, type: "slow" },
     ability: { name: "Desert Sprint", cd: 9, hint: "Burst of speed; hits from behind do double damage" },
   },
   sandrider: {
-    id: "sandrider", name: "Sandrider", faction: "fremen", hp: 110,
+    id: "sandrider", name: "Sandrider", faction: "fremen", hp: 130,
     primary: { name: "Sawed-off Maula", kind: "hitscan", dmg: 9, rate: 1, range: 140, type: "slow", spread: 0.2, pellets: 5 },
     secondary: { name: "Crysknife", kind: "melee", dmg: 35, rate: 0.6, range: 32, type: "slow" },
     ability: { name: "Maker Hooks", cd: 2, hint: "Latch onto the surfaced worm. Two riders steer it" },
   },
   saboteur: {
-    id: "saboteur", name: "Saboteur", faction: "fremen", hp: 100,
+    id: "saboteur", name: "Saboteur", faction: "fremen", hp: 118,
     primary: { name: "Limpet Mine", kind: "projectile", dmg: 60, rate: 1.6, range: 130, speed: 200, type: "blast", blast: 35, struct: 1.6 },
     secondary: { name: "Remote C4", kind: "charge", dmg: 130, rate: 2, range: 60, type: "blast", blast: 60, struct: 2.5 },
     ability: { name: "Deploy Thumper", cd: 28, hint: "Drags the worm towards it" },
   },
   sandwalker: {
-    id: "sandwalker", name: "Sandwalker", faction: "fremen", hp: 90,
+    id: "sandwalker", name: "Sandwalker", faction: "fremen", hp: 108,
     primary: { name: "Needle Rifle", kind: "hitscan", dmg: 26, rate: 0.7, range: 400, type: "kinetic", spread: 0.015 },
     secondary: { name: "Binoculars", kind: "mark", dmg: 0, rate: 3, range: 600, type: "slow" },
     ability: { name: "Stillsuit Camouflage", cd: 16, hint: "Near-invisible while standing still (12 s)" },
   },
   sayyadina: {
-    id: "sayyadina", name: "Sayyadina", faction: "fremen", hp: 105,
+    id: "sayyadina", name: "Sayyadina", faction: "fremen", hp: 124,
     primary: { name: "Acid Sprayer", kind: "cone", dmg: 4, rate: 0.1, range: 90, type: "fire", spread: 0.35, struct: 0.35 },
     secondary: { name: "Spice Pouch", kind: "heal", dmg: 35, rate: 4, range: 90, type: "slow" },
     ability: { name: "Sandstorm Veil", cd: 24, hint: "Dust cloud: hides and heals allies" },
   },
   trapper: {
-    id: "trapper", name: "Dune Trapper", faction: "fremen", hp: 105,
+    id: "trapper", name: "Dune Trapper", faction: "fremen", hp: 124,
     primary: { name: "Explosive Crossbow", kind: "projectile", dmg: 38, rate: 1.3, range: 300, speed: 340, type: "blast", blast: 28, struct: 0.9 },
     secondary: { name: "Tripwire", kind: "tripwire", dmg: 60, rate: 8, range: 0, type: "blast", blast: 45 },
     ability: { name: "Quicksand Trap", cd: 20, hint: "Sand patch that holds Harkonnen infantry" },

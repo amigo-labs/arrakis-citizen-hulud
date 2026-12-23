@@ -1,7 +1,6 @@
-import { CLASSES, MATCH } from "../shared/config.ts";
-import { isRock } from "../shared/map.ts";
-import type { GameEnd, Snapshot } from "../shared/protocol.ts";
-import { rockDistance } from "./render.ts";
+import { CLASSES, MATCH, ORNI, TEAM_SIZE, type Faction } from "../shared/config.ts";
+import { SIETCH, isRock, nearest } from "../shared/map.ts";
+import type { GameEnd, ScoreRow, Snapshot, Stats } from "../shared/protocol.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -18,6 +17,12 @@ const bar = (label: string, value: string, v: number, color?: string) =>
 
 const slot = (key: string, name: string, cd: number, usable = true) =>
   `<div class="slot${cd > 0 || !usable ? " wait" : ""}"><kbd>${key}</kbd>${name}${cd >= 1 ? `<em>${Math.ceil(cd)}</em>` : ""}</div>`;
+
+/** Metres to the nearest rock, for the "reach solid ground" hint. */
+function rockDistance(x: number, y: number): number {
+  const r = nearest("rock", x, y, 400);
+  return r ? Math.hypot(r.x - x, r.y - y) : Infinity;
+}
 
 const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
@@ -41,6 +46,11 @@ export function updateHud(s: Snapshot) {
       slot("Left mouse", "Breach", w.breachCd) + slot("Right mouse", "Dune Surge", w.surgeCd) + slot("Space", "Dive", 0)
       + slot("F", score.wormStage < 3 ? "Vortex (stage 3)" : "Sand Vortex", w.vortexCd, score.wormStage === 3)
       + slot("On breach", score.wormStage < 2 ? "Static (stage 2)" : "Static Discharge", w.staticCd, score.wormStage >= 2));
+  } else if (you.mount) {
+    const craft = s.units.find((u) => u.id === you.mount);
+    setHtml("bars", bar("Ornithopter", craft ? `${craft.hp} / ${craft.maxHp}` : "", craft ? craft.hp / craft.maxHp : 0)
+      + bar("Flight time", `${Math.ceil(craft?.timer ?? 0)} s`, (craft?.timer ?? 0) / ORNI.flightTime, "#d9a441"));
+    setHtml("slots", slot("Left mouse", "Gatling gun", 0) + slot("Right mouse", "Rocket", you.cd[1]) + slot("Space", "Climb", 0) + slot("Shift", "Descend", 0) + slot("E", "Bail out", 0));
   } else {
     let bars = bar(def.name, `${you.hp} / ${you.maxHp}`, you.hp / you.maxHp, "#c9563c");
     if (you.faction === "harkonnen") {
@@ -57,7 +67,23 @@ export function updateHud(s: Snapshot) {
         + (you.satchels > 0 ? slot("G", `Satchel ×${you.satchels}`, 0) : you.cls === "saboteur" ? slot("G", "Smoke Grenade", you.smokeCd) : "")));
   }
   $("alert").textContent = alertText(s);
+  setHtml("prompt", promptText(s));
   $("map").hidden = you.faction !== "harkonnen";
+}
+
+/** What E would do right here. */
+function promptText(s: Snapshot): string {
+  const { you } = s;
+  if (!you.alive || you.faction === "worm" || you.mount || you.riding || you.interact > 0) return "";
+  const near = (p: { x: number; y: number }, d: number) => Math.hypot(p.x - you.x, p.y - you.y) < d;
+  if (near(SIETCH, 45)) {
+    if (you.faction === "harkonnen" && s.score.fuse === 0) return "Hold <kbd>E</kbd> to arm the atomic charge";
+    if (you.faction === "fremen" && s.score.fuse > 0) return "Hold <kbd>E</kbd> to defuse the charge";
+  }
+  if (you.faction !== "harkonnen") return "";
+  if (s.units.some((u) => u.kind === "ornithopter" && !u.pilot && near(u, ORNI.boardRange + 30))) return "<kbd>E</kbd> Fly the ornithopter";
+  const h = s.units.find((u) => u.kind === "harvester" && u.state === "harvest" && u.load > 100 && near(u, 80));
+  return h ? `<kbd>E</kbd> Call the carryall now (${h.load} spice)` : "";
 }
 
 function alertText(s: Snapshot): string {
@@ -83,12 +109,51 @@ export function addFeed(msg: string) {
   while ($("feed").childElementCount > 7) $("feed").firstElementChild!.remove();
 }
 
-export function showChronicle(end: GameEnd | null, restartIn = 0) {
+const NAMES: Record<Faction, string> = { harkonnen: "House Harkonnen", fremen: "The Fremen", worm: "Shai-Hulud" };
+
+function table(rows: ScoreRow[], me: number): string {
+  return (Object.keys(NAMES) as Faction[]).map((f) => {
+    const list = rows.filter((r) => r.faction === f).sort((a, b) => b.kills + b.structures - a.kills - a.structures);
+    return `<table><thead><tr><th>${NAMES[f]}</th><th>${f === "worm" ? "Eaten" : "Kills"}</th><th>${f === "worm" ? "Machines" : f === "fremen" ? "Destroyed" : ""}</th><th>${f === "worm" ? "" : "Deaths"}</th></tr></thead><tbody>`
+      + list.map((r) => `<tr${r.id === me ? ' class="me"' : ""}><td>${esc(r.name)}<small>${r.bot ? "Bot" : CLASSES[r.cls].name}</small></td><td>${r.kills}</td><td>${f === "harkonnen" ? "" : r.structures}</td><td>${f === "worm" ? "" : r.deaths}</td></tr>`).join("")
+      + "</tbody></table>";
+  }).join("");
+}
+
+export function showBoard(rows: ScoreRow[] | null, me = 0) {
+  const el = $("board");
+  el.hidden = !rows;
+  if (rows) el.innerHTML = table(rows, me);
+}
+
+export function showChronicle(end: GameEnd | null, restartIn = 0, me = 0) {
   const el = $("chronicle");
   el.hidden = !end;
   if (!end) return;
   const title = { harkonnen: "House Harkonnen prevails", fremen: "The Fremen prevail", worm: "Shai-Hulud prevails" }[end.winner];
-  el.innerHTML = `<h2>${title}</h2><p>${esc(end.reason)}</p>`
+  el.innerHTML = `<h2>${title}</h2><p>${esc(end.reason)}</p><div class="awards">`
     + end.awards.map((a) => `<div><q>${esc(a.title)}</q><br>${esc(a.name)}: ${esc(a.detail)}</div>`).join("")
-    + `<p>The next round begins in ${restartIn} s.</p>`;
+    + `</div><div class="tables">${table(end.board, me)}</div><p id="countdown"></p>`;
+  const until = Date.now() + restartIn * 1000;
+  const tick = () => {
+    const line = document.getElementById("countdown");
+    if (!line || el.hidden) return;
+    line.textContent = `The next round begins in ${Math.max(0, Math.ceil((until - Date.now()) / 1000))} s.`;
+    setTimeout(tick, 500);
+  };
+  tick();
+}
+
+/** Lifetime numbers in the menu. */
+export function showStats(s: Stats) {
+  const el = $("stats") as HTMLDetailsElement;
+  el.hidden = s.matches === 0;
+  if (!s.matches) return;
+  const pct = (f: Faction) => Math.round((s.wins[f] / s.matches) * 100);
+  const total = Object.values(TEAM_SIZE).reduce((a, b) => a + b);
+  $("statsbody").innerHTML = `<p>${s.matches} matches, ${Math.round(s.minutes / s.matches)} minutes on average</p>`
+    + (Object.keys(NAMES) as Faction[]).map((f) => `<div class="win" data-faction="${f}"><span>${NAMES[f]}</span><i style="--v:${pct(f) / 100}"></i><b>${pct(f)}%</b></div>`).join("")
+    + `<table><thead><tr><th>Class</th><th>Kills</th><th>Deaths</th></tr></thead><tbody>`
+    + Object.entries(s.classes).sort((a, b) => b[1]!.kills - a[1]!.kills).map(([c, v]) => `<tr><td>${CLASSES[c as keyof typeof CLASSES].name}</td><td>${v!.kills}</td><td>${v!.deaths}</td></tr>`).join("")
+    + `</tbody></table><p>Latest: ${s.recent.slice(0, 5).map((r) => `${NAMES[r.winner]} (${Math.round(r.minutes)} min, ${r.humans} of ${total} human)`).join(" · ")}</p>`;
 }

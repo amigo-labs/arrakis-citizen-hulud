@@ -12,5 +12,6 @@
     "noUncheckedIndexedAccess": false,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "test", "scripts"]
+  "include": ["src", "test", "scripts"],
+  "exclude": ["src/server/worker.ts"]
 }

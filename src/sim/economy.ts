@@ -1,6 +1,6 @@
-import { ECON, GADGET, GENERATOR, MATCH, NOISE, STORM } from "../shared/config.ts";
-import { CENTER, FORTRESS, FREIGHTER, H, SIETCH, W, dist, isRock } from "../shared/map.ts";
-import { canSee, damagePlayer } from "./combat.ts";
+import { CRAWL, ECON, GADGET, GENERATOR, MATCH, NOISE, STORM } from "../shared/config.ts";
+import { CENTER, FORTRESS, FREIGHTER, H, OUTPOST_SITES, SIETCH, W, dist, ground, isRock, traceWorld } from "../shared/map.ts";
+import { canSee, damagePlayer, eye } from "./combat.ts";
 import { damageWorm, wormSurfaced } from "./worm.ts";
 import type { Field, Player, Sim, Unit } from "./state.ts";
 
@@ -86,26 +86,29 @@ function stepHarvester(sim: Sim, u: Unit, dt: number) {
   }
 }
 
+const GUN_HEIGHT: Partial<Record<Unit["kind"], number>> = { turret: 16, outpost: 44 };
+
 /** Turrets, outposts and ornithopters share one simple autocannon. */
 function shootNearby(sim: Sim, u: Unit, range: number, dmg: number, rate: number) {
   if (sim.time < u.offUntil || sim.time < u.cd) return;
+  const gun = { x: u.x, y: u.y, z: u.z + (GUN_HEIGHT[u.kind] ?? 0) };
   let best: Player | null = null, bestD = range;
   for (const p of sim.players) {
     if (p.faction !== "fremen" || !p.alive) continue;
     const d = dist(u, p) - (sim.time < p.revealedUntil ? 100 : 0);
-    if (d < bestD && canSee(sim, u, p, range)) { best = p; bestD = d; }
+    if (d < bestD && canSee(sim, u, p, range, GUN_HEIGHT[u.kind] ?? 0)) { best = p; bestD = d; }
   }
   const owner = sim.player(u.owner) ?? null;
   if (best) {
     u.cd = sim.time + rate;
     u.angle = Math.atan2(best.y - u.y, best.x - u.x);
-    sim.fx.push({ k: "shot", x: u.x, y: u.y, x2: best.x, y2: best.y });
+    sim.fx.push({ k: "shot", x: u.x, y: u.y, z: gun.z, x2: best.x, y2: best.y, z2: best.z + 9 });
     const moving = Math.hypot(best.vx, best.vy) > 140 ? 0.35 : 0.7;
-    if (sim.rand() < moving) damagePlayer(sim, best, dmg, "kinetic", owner);
+    if (sim.rand() < moving && traceWorld(gun, eye(best)) >= 1) damagePlayer(sim, best, dmg, "kinetic", owner);
   } else if (wormSurfaced(sim) && dist(u, sim.worm) < range) {
     u.cd = sim.time + rate;
     u.angle = Math.atan2(sim.worm.y - u.y, sim.worm.x - u.x);
-    sim.fx.push({ k: "shot", x: u.x, y: u.y, x2: sim.worm.x, y2: sim.worm.y });
+    sim.fx.push({ k: "shot", x: u.x, y: u.y, z: gun.z, x2: sim.worm.x, y2: sim.worm.y, z2: ground(sim.worm.x, sim.worm.y) + 30 });
     damageWorm(sim, dmg);
   }
 }
@@ -114,18 +117,37 @@ function stepUnits(sim: Sim, dt: number) {
   for (const u of [...sim.units]) {
     if (u.kind === "harvester") stepHarvester(sim, u, dt);
     else if (u.kind === "turret") shootNearby(sim, u, 200, 7, 0.3);
-    else if (u.kind === "outpost") shootNearby(sim, u, 220, 9, 0.45);
-    else if (u.kind === "ornithopter") {
-      u.timer -= dt;
-      const lead = sim.player(u.owner);
-      if (u.timer <= 0 || !lead) { sim.units = sim.units.filter((o) => o !== u); continue; }
-      const a = sim.time * 0.9;
-      const tx = lead.x + Math.cos(a) * 90, ty = lead.y + Math.sin(a) * 90;
-      u.x += (tx - u.x) * Math.min(1, dt * 1.6);
-      u.y += (ty - u.y) * Math.min(1, dt * 1.6);
-      shootNearby(sim, u, 230, 8, 0.25);
-    }
+    else if (u.kind === "outpost") stepOutpost(sim, u, dt);
+    else if (u.kind === "ornithopter" && !u.pilot) shootNearby(sim, u, 230, 8, 0.25);
   }
+}
+
+/** Outposts hold a rock, then crawl to a free one nearby. Under way they are loud and only half as well armed. */
+function stepOutpost(sim: Sim, u: Unit, dt: number) {
+  if (u.state === "active") {
+    shootNearby(sim, u, 220, 9, 0.45);
+    if (sim.time < u.moveAt) return;
+    const taken = new Set(sim.units.filter((o) => o.kind === "outpost").map((o) => o.site));
+    const next = OUTPOST_SITES.map((s, i) => ({ i, d: dist(s, u) }))
+      .filter((s) => !taken.has(s.i)).sort((a, b) => a.d - b.d)[0];
+    u.site = next.i;
+    u.state = "moving";
+    sim.feed.push("A command outpost is on the move");
+    return;
+  }
+  const to = OUTPOST_SITES[u.site];
+  const d = dist(u, to);
+  if (d < 3) {
+    u.state = "active";
+    u.moveAt = sim.time + CRAWL.every;
+    return;
+  }
+  const step = Math.min(d, CRAWL.speed * dt);
+  u.x += ((to.x - u.x) / d) * step;
+  u.y += ((to.y - u.y) / d) * step;
+  u.z = ground(u.x, u.y);
+  sim.addVibration(u.x, u.y, NOISE.harvesterIdle * dt);
+  shootNearby(sim, u, 220, 9, 0.9);
 }
 
 function stepStorm(sim: Sim) {
@@ -141,7 +163,7 @@ function stepStorm(sim: Sim) {
 function stepSalvage(sim: Sim) {
   if (sim.time < sim.salvageAt) return;
   const spot = FREIGHTER;
-  const p = sim.players.find((p) => p.alive && p.faction !== "worm" && dist(p, spot) < 40);
+  const p = sim.players.find((p) => p.alive && p.faction !== "worm" && !p.mount && sim.alt(p) < 40 && dist(p, spot) < 50);
   if (!p) return;
   if (p.faction === "fremen") {
     p.satchels = GADGET.satchels;
@@ -159,7 +181,7 @@ function stepSietch(sim: Sim, dt: number) {
   const planted = sim.chargeAt > 0;
   for (const p of sim.players) {
     if (p.faction === "worm") continue;
-    const active = p.alive && !p.air && dist(p, SIETCH) < 45 && sim.input(p).interact
+    const active = p.alive && !p.air && !p.mount && dist(p, SIETCH) < 45 && sim.input(p).interact
       && (p.faction === "harkonnen") === !planted;
     p.interactT = active ? p.interactT + dt : 0;
     if (p.faction === "harkonnen" && p.interactT >= MATCH.plantTime) {

@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Must match the Worker name in the Cloudflare dashboard, or the connected build fails.
+  "name": "arrakis-citizen-hulud",
+  "main": "src/server/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "build": { "command": "bun run build" },
+  "assets": { "directory": "dist", "run_worker_first": ["/api/*", "/ws/*"] },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "RoomObject" },
+      { "name": "LOBBY", "class_name": "LobbyObject" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomObject", "LobbyObject"] }],
+  "observability": { "enabled": true }
+}

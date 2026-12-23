@@ -1,15 +1,20 @@
 import {
-  CLASSES, GENERATOR, MATCH, NOISE, OUTPOST_HP, ROSTER, TEAM_SIZE, WORM,
+  CLASSES, CRAWL, GENERATOR, MATCH, NOISE, OUTPOST_HP, ROSTER, TEAM_SIZE, WORM,
   type ClassId, type DamageType, type Faction,
 } from "../shared/config.ts";
-import { CELL, COLS, FORTRESS, H, OUTPOSTS, ROWS, SIETCH, W, clamp, isRock, type Vec2 } from "../shared/map.ts";
+import { CELL, COLS, FORTRESS, H, OUTPOST_SITES, ROWS, SIETCH, W, clamp, ground, isRock, type Vec2 } from "../shared/map.ts";
 import {
-  emptyInput, type DeviceKind, type Fx, type GameEnd, type Input, type UnitKind, type WormState,
+  emptyInput, type DeviceKind, type Fx, type GameEnd, type Input, type ScoreRow, type UnitKind, type WormState,
 } from "../shared/protocol.ts";
 
 export interface Player {
   id: number; name: string; faction: Faction; cls: ClassId; nextCls: ClassId; bot: boolean;
-  x: number; y: number; vx: number; vy: number; aim: number;
+  x: number; y: number; z: number; vx: number; vy: number; vz: number; aim: number; pitch: number;
+  dash: boolean; rooted: boolean;
+  /** Unit id of the ornithopter this player flies, or 0. */
+  mount: number; prevInteract: boolean;
+  /** Recent positions, newest last, for lag compensation. */
+  trace: { tick: number; x: number; y: number; z: number }[];
   hp: number; alive: boolean; respawnAt: number;
   shieldOn: boolean; shield: number;
   fuel: number; air: boolean; ski: boolean;
@@ -20,12 +25,20 @@ export interface Player {
   interactT: number; prevAlt: boolean;
   riding: boolean; balance: number;
   satchels: number; smokeAt: number; prevGadget: boolean;
-  stats: { kills: number; hidden: number; ride: number; deaths: number };
+  stats: { kills: number; hidden: number; ride: number; deaths: number; structures: number };
 }
 
 export interface Unit {
   id: number; kind: UnitKind; x: number; y: number; angle: number;
-  hp: number; maxHp: number; state: "drop" | "harvest" | "evac" | "active";
+  hp: number; maxHp: number; state: "drop" | "harvest" | "evac" | "active" | "moving";
+  /** Absolute height. */
+  z: number;
+  /** Player id of the pilot, or 0. */
+  pilot: number; vx: number; vy: number;
+  /** Outposts: index of the current or next site, and when they move again. */
+  site: number; moveAt: number;
+  /** When it was last damaged; outposts raise the alarm. */
+  hitAt: number;
   timer: number; load: number; cd: number; offUntil: number; owner: number; marked: number;
 }
 
@@ -35,7 +48,7 @@ export interface Device {
 }
 
 export interface Shot {
-  x: number; y: number; vx: number; vy: number; ttl: number;
+  x: number; y: number; z: number; vx: number; vy: number; vz: number; gravity: number; ttl: number;
   dmg: number; blast: number; struct: number; stun: number; type: DamageType; owner: number;
 }
 
@@ -95,7 +108,11 @@ export class Sim {
         this.players.push(this.makePlayer(id++, faction, cls));
       }
     }
-    for (const o of OUTPOSTS) this.addUnit("outpost", o.x, o.y, OUTPOST_HP);
+    for (let i = 0; i < 3; i++) {
+      const o = this.addUnit("outpost", OUTPOST_SITES[i].x, OUTPOST_SITES[i].y, OUTPOST_HP);
+      o.site = i;
+      o.moveAt = CRAWL.every + i * CRAWL.stagger;
+    }
     this.addUnit("generator", FORTRESS.x, FORTRESS.y, GENERATOR.hp);
   }
 
@@ -111,13 +128,15 @@ export class Sim {
   private makePlayer(id: number, faction: Faction, cls: ClassId): Player {
     const p: Player = {
       id, name: `${CLASSES[cls].name}`, faction, cls, nextCls: cls, bot: true,
-      x: 0, y: 0, vx: 0, vy: 0, aim: 0, hp: 1, alive: true, respawnAt: 0,
+      x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, aim: 0, pitch: 0,
+      dash: false, rooted: false, mount: 0, prevInteract: false, trace: [],
+      hp: 1, alive: true, respawnAt: 0,
       shieldOn: false, shield: 100, fuel: 100, air: false, ski: false, cd: [0, 0, 0],
       shieldOffUntil: 0, camoUntil: 0, overUntil: 0, dashUntil: 0,
       revealedUntil: 0, blindUntil: 0, rootUntil: 0, buffUntil: 0,
       interactT: 0, prevAlt: false, riding: false, balance: 0,
       satchels: 0, smokeAt: 0, prevGadget: false,
-      stats: { kills: 0, hidden: 0, ride: 0, deaths: 0 },
+      stats: { kills: 0, hidden: 0, ride: 0, deaths: 0, structures: 0 },
     };
     this.spawn(p);
     return p;
@@ -134,8 +153,10 @@ export class Sim {
     }
     const a = this.rand() * Math.PI * 2;
     p.cls = p.nextCls;
-    p.x = at.x + Math.cos(a) * 55; p.y = at.y + Math.sin(a) * 55;
-    p.vx = p.vy = 0;
+    const r = p.faction === "fremen" ? 38 : 58;
+    p.x = at.x + Math.cos(a) * r; p.y = at.y + Math.sin(a) * r;
+    p.z = ground(p.x, p.y);
+    p.vx = p.vy = p.vz = 0; p.mount = 0; p.trace = [];
     p.hp = CLASSES[p.cls].hp;
     p.alive = true;
     p.shield = 100; p.shieldOn = false; p.fuel = 100;
@@ -149,7 +170,8 @@ export class Sim {
 
   addUnit(kind: UnitKind, x: number, y: number, hp: number, owner = 0): Unit {
     const u: Unit = {
-      id: this.nextId++, kind, x, y, angle: 0, hp, maxHp: hp, state: "active",
+      id: this.nextId++, kind, x, y, z: ground(x, y), pilot: 0, vx: 0, vy: 0, site: 0, moveAt: 0, hitAt: -99,
+      angle: 0, hp, maxHp: hp, state: "active",
       timer: 0, load: 0, cd: 0, offUntil: 0, owner, marked: 0,
     };
     this.units.push(u);
@@ -179,6 +201,11 @@ export class Sim {
 
   inVeil(x: number, y: number): boolean {
     return this.devices.some((d) => (d.kind === "veil" || d.kind === "smoke") && Math.hypot(x - d.x, y - d.y) < d.r);
+  }
+
+  /** Height above the ground. */
+  alt(p: { x: number; y: number; z: number }): number {
+    return p.z - ground(p.x, p.y);
   }
 
   /** Rock swallows vibration, and the Coriolis storm masks it. */
@@ -217,7 +244,16 @@ export class Sim {
         detail: `${this.worm.bestBreach} harvester${this.worm.bestBreach > 1 ? "s" : ""} in a single breach, ${this.worm.harvesters} in total`,
       });
     }
-    this.end = { winner, reason, awards };
+    this.end = { winner, reason, awards, board: this.board() };
+  }
+
+  board(): ScoreRow[] {
+    return this.players.map((p) => ({
+      id: p.id, name: p.name, faction: p.faction, cls: p.cls, bot: p.bot,
+      kills: p.faction === "worm" ? this.worm.soldiers : p.stats.kills,
+      deaths: p.stats.deaths,
+      structures: p.faction === "worm" ? this.worm.harvesters + this.worm.ornithopters : p.stats.structures,
+    }));
   }
 
   get timeLeft() { return Math.max(0, MATCH.duration - this.time); }

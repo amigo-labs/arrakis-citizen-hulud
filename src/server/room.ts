@@ -1,5 +1,5 @@
 import { CLASSES, DT, MATCH, ROSTER, type ClassId, type Faction } from "../shared/config.ts";
-import { emptyInput, type ClientMsg, type Input, type ServerMsg } from "../shared/protocol.ts";
+import { emptyInput, type ClientMsg, type Input, type MatchRecord, type ServerMsg } from "../shared/protocol.ts";
 import { Sim, type Player } from "../sim/state.ts";
 import { stepSim } from "../sim/step.ts";
 import { Bots } from "./bots.ts";
@@ -9,128 +9,282 @@ export interface Client {
   send(msg: ServerMsg): void;
   playerId: number;
   name: string;
+  token: string;
+  /** Message budget, refilled over time; anything beyond it is dropped. */
+  budget?: number;
+  budgetAt?: number;
 }
 
-/** One 12-slot match. Bots hold every slot until a human takes it over, and get it back when they leave. */
+/** A seat survives its connection for a while, so a dropped player can come back. */
+interface Seat { token: string; playerId: number; name: string; client: Client | null; until: number; activeAt: number; last: string }
+
+const SEAT_GRACE = 60_000;
+const QUEUE_MAX = 4;
+const RATE = 60;
+/** Seats of people who left the keyboard go back to a bot. */
+const AFK = 300_000;
+
+/**
+ * One 12-slot match. Bots hold every slot until a human takes it over. No runtime-specific APIs in here:
+ * the same class runs inside the Bun server and inside a Cloudflare Durable Object.
+ */
 export class Room {
-  sim = new Sim(Date.now());
+  sim: Sim;
+  onRecord: (r: MatchRecord) => void = () => {};
+  /** Occupancy changed (for the public room list). */
+  onChange: () => void = () => {};
   private bots = new Bots();
   private clients = new Set<Client>();
+  private seats = new Map<string, Seat>();
+  private queues = new Map<number, Input[]>();
   private restartAt = 0;
 
-  constructor(private now: () => number = Date.now) {}
+  constructor(private now: () => number = Date.now) {
+    this.sim = new Sim(this.now());
+  }
 
   add(c: Client) {
     this.clients.add(c);
     c.send(this.lobby());
   }
 
+  /** The connection is gone; the seat stays reserved for a grace period while a bot plays on. */
   remove(c: Client) {
-    this.release(c);
     this.clients.delete(c);
-    this.broadcastLobby();
-  }
-
-  private humans() {
-    return [...this.clients].filter((c) => c.playerId > 0);
-  }
-
-  private release(c: Client) {
-    const p = this.sim.player(c.playerId);
-    if (p) {
-      p.bot = true;
-      p.name = CLASSES[p.cls].name;
-      this.sim.inputs.delete(p.id);
+    const seat = this.seats.get(c.token);
+    if (seat && seat.client === c) {
+      seat.client = null;
+      seat.until = this.now() + SEAT_GRACE;
+      this.toBot(seat.playerId, seat.name);
     }
-    c.playerId = 0;
+    this.changed();
+  }
+
+  /** Nobody is here and nobody may come back: the host can stop ticking. */
+  get idle() {
+    return this.seats.size === 0;
+  }
+
+  get humans() {
+    return this.seats.size;
+  }
+
+  free(): Record<Faction, number> {
+    const free = { harkonnen: 0, fremen: 0, worm: 0 };
+    const taken = new Set([...this.seats.values()].map((s) => s.playerId));
+    for (const p of this.sim.players) if (!taken.has(p.id)) free[p.faction]++;
+    return free;
+  }
+
+  private changed() {
+    const msg = this.lobby();
+    for (const c of this.clients) c.send(msg);
+    this.onChange();
   }
 
   private lobby(): ServerMsg {
-    const free = { harkonnen: 0, fremen: 0, worm: 0 };
-    for (const p of this.sim.players) if (p.bot) free[p.faction]++;
-    return { t: "lobby", free, humans: this.humans().length };
+    return { t: "lobby", free: this.free(), humans: this.humans };
   }
 
-  private broadcastLobby() {
-    const msg = this.lobby();
-    for (const c of this.clients) c.send(msg);
+  private toBot(id: number, name?: string) {
+    const p = this.sim.player(id);
+    if (!p) return;
+    p.bot = true;
+    p.name = name ?? CLASSES[p.cls].name;
+    this.sim.inputs.delete(id);
+    this.queues.delete(id);
+  }
+
+  private drop(seat: Seat) {
+    this.seats.delete(seat.token);
+    this.toBot(seat.playerId);
+    if (seat.client) { seat.client.playerId = 0; seat.client.token = ""; }
+  }
+
+  private seated() {
+    return [...this.seats.values()].filter((s) => s.client);
   }
 
   private broadcast(msg: ServerMsg) {
-    for (const c of this.humans()) c.send(msg);
+    for (const s of this.seated()) s.client!.send(msg);
   }
 
   handle(c: Client, raw: string) {
+    const now = this.now();
+    c.budget = Math.min(RATE, (c.budget ?? RATE) + ((now - (c.budgetAt ?? now)) / 1000) * RATE);
+    c.budgetAt = now;
+    if (c.budget < 1) return;
+    c.budget--;
+
     const msg = parse(raw);
     if (!msg) return;
-    if (msg.t === "join") {
-      this.join(c, msg.name, msg.faction, msg.cls);
+    if (msg.t === "join") return this.join(c, msg.name, msg.faction, msg.cls);
+    if (msg.t === "resume") return this.resume(c, msg.token);
+    const seat = this.seats.get(c.token);
+    if (!seat || seat.client !== c) return;
+    if (msg.t === "leave") {
+      this.drop(seat);
+      this.changed();
     } else if (msg.t === "class") {
       const p = this.sim.player(c.playerId);
       if (p && CLASSES[msg.cls].faction === p.faction) p.nextCls = msg.cls;
-    } else if (c.playerId > 0) {
-      this.sim.inputs.set(c.playerId, msg.i);
+    } else {
+      const { seq: _, seen: __, ...held } = msg.i;
+      const now = JSON.stringify(held);
+      if (now !== seat.last) { seat.last = now; seat.activeAt = this.now(); }
+      const q = this.queues.get(c.playerId) ?? [];
+      q.push(msg.i);
+      // A burst after a hiccup must not turn into permanent delay.
+      if (q.length > QUEUE_MAX) q.splice(0, q.length - 2);
+      this.queues.set(c.playerId, q);
     }
   }
 
   private join(c: Client, name: string, faction: Faction, cls: ClassId) {
-    // An empty server idles, so the first human always starts a fresh match.
-    if (this.humans().length === 0) this.reset();
-    const current = this.sim.player(c.playerId);
-    if (current?.faction !== faction) {
-      const slot = this.sim.players.find((p) => p.bot && p.faction === faction && p.cls === cls)
-        ?? this.sim.players.find((p) => p.bot && p.faction === faction);
-      if (!slot) return c.send({ t: "error", msg: "This faction is full." });
-      this.release(c);
-      c.playerId = slot.id;
-    }
-    c.name = name;
-    this.seat(this.sim.player(c.playerId)!, name, cls);
-    c.send({ t: "joined", id: c.playerId, faction, cls });
-    this.broadcastLobby();
+    // An empty room idles, so the first human always starts a fresh match.
+    if (this.seats.size === 0) this.reset();
+    const old = this.seats.get(c.token);
+    const taken = new Set([...this.seats.values()].filter((s) => s !== old).map((s) => s.playerId));
+    const open = this.sim.players.filter((p) => p.faction === faction && !taken.has(p.id));
+    const slot = open.find((p) => p.id === old?.playerId) ?? open.find((p) => p.cls === cls) ?? open[0];
+    if (!slot) return c.send({ t: "error", msg: "This faction is full." });
+    if (old) this.drop(old);
+    const seat: Seat = { token: crypto.randomUUID(), playerId: slot.id, name, client: c, until: 0, activeAt: this.now(), last: "" };
+    this.seats.set(seat.token, seat);
+    this.connect(seat, c);
+    this.enter(slot, name, cls);
+    this.welcome(seat, slot.nextCls);
   }
 
-  private seat(p: Player, name: string, cls: ClassId) {
+  private resume(c: Client, token: string) {
+    const seat = this.seats.get(token);
+    const p = seat && this.sim.player(seat.playerId);
+    if (!seat || !p) return c.send({ t: "expired" });
+    if (seat.client && seat.client !== c) { seat.client.playerId = 0; seat.client.token = ""; }
+    this.connect(seat, c);
+    p.bot = false;
+    p.name = seat.name;
+    this.sim.inputs.set(p.id, emptyInput());
+    this.welcome(seat, p.cls);
+  }
+
+  private connect(seat: Seat, c: Client) {
+    seat.client = c;
+    seat.until = 0;
+    seat.activeAt = this.now();
+    c.playerId = seat.playerId;
+    c.token = seat.token;
+    c.name = seat.name;
+    this.queues.set(seat.playerId, []);
+  }
+
+  private welcome(seat: Seat, cls: ClassId) {
+    const p = this.sim.player(seat.playerId)!;
+    seat.client!.send({ t: "joined", id: p.id, faction: p.faction, cls, token: seat.token, name: seat.name });
+    seat.client!.send({ t: "board", rows: this.sim.board() });
+    if (this.sim.end) this.sendEnd(seat.client!);
+    this.changed();
+  }
+
+  /** Puts a human into a slot with a fresh body. */
+  private enter(p: Player, name: string, cls: ClassId) {
     p.bot = false;
     p.name = name;
     p.nextCls = CLASSES[cls].faction === p.faction ? cls : ROSTER[p.faction][0];
     this.sim.inputs.set(p.id, emptyInput());
-    if (p.faction !== "worm") {
-      if (p.riding) this.sim.worm.riders = this.sim.worm.riders.filter((id) => id !== p.id);
-      this.sim.spawn(p);
-    }
+    if (p.faction === "worm") return;
+    if (p.riding) this.sim.worm.riders = this.sim.worm.riders.filter((id) => id !== p.id);
+    const craft = this.sim.units.find((u) => u.pilot === p.id);
+    if (craft) craft.pilot = 0;
+    this.sim.spawn(p);
   }
 
   private reset() {
     const old = this.sim;
-    this.sim = new Sim(Math.floor(this.now()));
+    this.sim = new Sim(this.now());
     this.bots = new Bots();
     this.restartAt = 0;
-    for (const c of this.humans()) {
-      const p = this.sim.player(c.playerId);
-      const cls = old.player(c.playerId)?.nextCls;
-      if (p && cls) this.seat(p, c.name, cls);
+    this.queues.clear();
+    for (const s of this.seats.values()) {
+      const p = this.sim.player(s.playerId)!;
+      this.enter(p, s.name, old.player(s.playerId)?.nextCls ?? p.cls);
+      if (!s.client) this.toBot(p.id, s.name);
     }
     this.broadcast({ t: "start" });
   }
 
-  /** One authoritative tick; called at TICK_HZ. */
+  private sendEnd(c: Client) {
+    const restartIn = Math.max(0, Math.ceil((this.restartAt - this.now()) / 1000));
+    c.send({ t: "end", end: this.sim.end!, restartIn });
+  }
+
+  /** One authoritative tick; the host calls this at TICK_HZ. */
   tick() {
-    const humans = this.humans();
-    if (humans.length === 0) return;
+    const now = this.now();
+    for (const s of [...this.seats.values()]) {
+      if (s.client ? now - s.activeAt < AFK : now <= s.until) continue;
+      s.client?.send({ t: "expired", idle: true });
+      this.drop(s);
+      this.changed();
+    }
+    if (this.seats.size === 0) return;
     if (this.sim.end) {
-      if (this.now() >= this.restartAt) this.reset();
+      if (now >= this.restartAt) this.reset();
       return;
+    }
+    // Exactly one input per tick, in order, so client prediction can replay the same steps.
+    for (const [id, q] of this.queues) {
+      const next = q.shift();
+      if (next) this.sim.inputs.set(id, next);
     }
     this.bots.step(this.sim);
     stepSim(this.sim, DT);
-    for (const c of humans) c.send(snapshotFor(this.sim, this.sim.player(c.playerId)!));
+    for (const s of this.seated()) s.client!.send(snapshotFor(this.sim, this.sim.player(s.playerId)!));
     for (const msg of this.sim.feed) this.broadcast({ t: "feed", msg });
+    if (this.sim.tick % 40 === 0) this.broadcast({ t: "board", rows: this.sim.board() });
     if (this.sim.end) {
-      this.restartAt = this.now() + MATCH.restartDelay * 1000;
-      this.broadcast({ t: "end", end: this.sim.end, restartIn: MATCH.restartDelay });
+      this.restartAt = now + MATCH.restartDelay * 1000;
+      for (const s of this.seated()) this.sendEnd(s.client!);
+      this.onRecord(this.record());
     }
   }
+
+  private record(): MatchRecord {
+    const { sim } = this;
+    const humans = { harkonnen: 0, fremen: 0, worm: 0 };
+    const classes: MatchRecord["classes"] = {};
+    for (const p of sim.players) {
+      if (!p.bot) humans[p.faction]++;
+      if (p.faction === "worm") continue;
+      const c = (classes[p.cls] ??= { kills: 0, deaths: 0 });
+      c.kills += p.stats.kills;
+      c.deaths += p.stats.deaths;
+    }
+    return {
+      at: new Date(this.now()).toISOString(), winner: sim.end!.winner, reason: sim.end!.reason,
+      minutes: Math.round(sim.time / 6) / 10, humans, quota: Math.round(sim.quota),
+      outpostsLeft: sim.units.filter((u) => u.kind === "outpost").length,
+      soldiersEaten: sim.worm.soldiers, harvestersEaten: sim.worm.harvesters, ornithoptersEaten: sim.worm.ornithopters,
+      classes,
+    };
+  }
+}
+
+/** Calls room.tick() at a steady rate while someone is seated and catches up after short stalls. */
+export function drive(room: Room, now: () => number = Date.now) {
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let last = 0;
+  const step = DT * 1000;
+  const beat = () => {
+    if (now() - last > 6 * step) last = now() - step;
+    while (now() - last >= step) { last += step; room.tick(); }
+    if (room.idle && timer) { clearInterval(timer); timer = null; }
+  };
+  return () => {
+    if (timer || room.idle) return;
+    last = now();
+    timer = setInterval(beat, step / 2);
+  };
 }
 
 const num = (v: unknown, lo: number, hi: number) =>
@@ -138,6 +292,7 @@ const num = (v: unknown, lo: number, hi: number) =>
 
 /** Everything from the network is untrusted: rebuild it field by field. */
 export function parse(raw: string): ClientMsg | null {
+  if (raw.length > 2000) return null;
   let m: any;
   try { m = JSON.parse(raw); } catch { return null; }
   if (!m || typeof m !== "object") return null;
@@ -145,18 +300,21 @@ export function parse(raw: string): ClientMsg | null {
   if (m.t === "join") {
     if (typeof m.faction !== "string" || !Object.hasOwn(ROSTER, m.faction)) return null;
     const faction = m.faction as Faction;
-    const name = String(m.name ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 18) || "Stranger";
+    const name = String(m.name ?? "").replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "").trim().slice(0, 18) || "Stranger";
     return { t: "join", name, faction, cls: cls && CLASSES[cls].faction === faction ? cls : ROSTER[faction][0] };
   }
+  if (m.t === "resume") return typeof m.token === "string" ? { t: "resume", token: m.token } : null;
+  if (m.t === "leave") return { t: "leave" };
   if (m.t === "class") return cls && { t: "class", cls };
   if (m.t === "input" && m.i && typeof m.i === "object") {
     const i = m.i;
     const input: Input = {
       mx: num(i.mx, -1, 1), my: num(i.my, -1, 1),
-      aim: num(i.aim, -Math.PI * 2, Math.PI * 2), reach: num(i.reach, 0, 2000),
+      aim: num(i.aim, -Math.PI * 2, Math.PI * 2), pitch: num(i.pitch, -1.4, 1.4), reach: num(i.reach, 0, 2000),
       fire: i.fire === true, alt: i.alt === true, jump: i.jump === true, shift: i.shift === true,
       shield: i.shield === true, ability: i.ability === true, interact: i.interact === true,
       gadget: i.gadget === true,
+      seq: num(i.seq, 0, 1e9), seen: num(i.seen, 0, 1e9),
     };
     return { t: "input", i: input };
   }

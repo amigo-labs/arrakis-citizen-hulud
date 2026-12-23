@@ -1,30 +1,51 @@
-import { CLASSES, GADGET, GENERATOR, MATCH, SHIELD, STORM, WORM, type DamageType, type Weapon } from "../shared/config.ts";
-import { angleDiff, clamp, dist, isRock, type Vec2 } from "../shared/map.ts";
-import type { Input } from "../shared/protocol.ts";
+import {
+  CLASSES, GADGET, GEAR, GENERATOR, MATCH, ORNI, REWIND_TICKS, SHIELD, STORM, WORM, type DamageType, type Weapon,
+} from "../shared/config.ts";
+import { angleDiff, clamp, dist, ground, isRock, traceWorld, type Vec2, type Vec3 } from "../shared/map.ts";
 import type { Player, Sim, Unit } from "./state.ts";
 import { callHarvester } from "./economy.ts";
+import { leaveOrnithopter } from "./flight.ts";
 import { damageWorm, tryHook, wormSurfaced } from "./worm.ts";
 
-type Target =
-  | { k: "player"; p: Player; x: number; y: number; r: number }
-  | { k: "unit"; u: Unit; x: number; y: number; r: number }
-  | { k: "worm"; x: number; y: number; r: number };
+/** Upright cylinder from z0 to z1. */
+interface Shape extends Vec2 { r: number; z0: number; z1: number }
+type Target = Shape & ({ k: "player"; p: Player } | { k: "unit"; u: Unit } | { k: "worm" });
 
 export const UNIT_RADIUS: Record<Unit["kind"], number> = { harvester: 34, turret: 12, outpost: 34, ornithopter: 18, generator: 26 };
+const UNIT_HEIGHT: Record<Unit["kind"], number> = { harvester: 34, turret: 20, outpost: 46, ornithopter: 9, generator: 40 };
 
-function enemyTargets(sim: Sim, owner: Player): Target[] {
+export const eye = (p: Vec3): Vec3 => ({ x: p.x, y: p.y, z: p.z + GEAR.eye });
+
+function enemyTargets(sim: Sim, owner: Player, rewind = 0): Target[] {
   const out: Target[] = [];
   for (const p of sim.players) {
-    if (p.alive && p.faction !== owner.faction && p.faction !== "worm") out.push({ k: "player", p, x: p.x, y: p.y, r: 9 });
+    // Pilots are protected by their machine.
+    if (!p.alive || p.faction === owner.faction || p.faction === "worm" || p.mount) continue;
+    const past = rewind > 0 && !p.riding ? p.trace[p.trace.length - 1 - Math.min(rewind, p.trace.length - 1)] : undefined;
+    const at = past ?? p;
+    out.push({ k: "player", p, x: at.x, y: at.y, r: GEAR.radius + 2, z0: at.z, z1: at.z + GEAR.height });
   }
   if (owner.faction === "fremen") {
-    for (const u of sim.units) out.push({ k: "unit", u, x: u.x, y: u.y, r: UNIT_RADIUS[u.kind] });
+    for (const u of sim.units) {
+      out.push({ k: "unit", u, x: u.x, y: u.y, r: UNIT_RADIUS[u.kind], z0: u.z - (u.kind === "ornithopter" ? 9 : 4), z1: u.z + UNIT_HEIGHT[u.kind] });
+    }
   }
   if (wormSurfaced(sim)) {
-    for (const s of [sim.worm, ...sim.worm.trail]) out.push({ k: "worm", x: s.x, y: s.y, r: 22 });
+    for (const s of [sim.worm, ...sim.worm.trail]) {
+      const g = ground(s.x, s.y);
+      out.push({ k: "worm", x: s.x, y: s.y, r: 24, z0: g - 20, z1: g + 60 });
+    }
   }
   return out;
 }
+
+/** Humans aim at a slightly old picture of the world; rewind targets to what they saw. */
+function latency(sim: Sim, p: Player): number {
+  const seen = sim.input(p).seen;
+  return p.bot || !seen ? 0 : clamp(Math.round(sim.tick - seen), 0, REWIND_TICKS);
+}
+
+const middle = (t: Shape): Vec3 => ({ x: t.x, y: t.y, z: (t.z0 + t.z1) / 2 });
 
 export function damagePlayer(sim: Sim, p: Player, amount: number, type: DamageType, attacker: Player | null) {
   if (!p.alive || p.faction === "worm" || sim.time < p.overUntil) return;
@@ -32,7 +53,7 @@ export function damagePlayer(sim: Sim, p: Player, amount: number, type: DamageTy
     if (type === "kinetic" || type === "blast") {
       const blocked = type === "kinetic" ? amount : amount / 2;
       p.shield -= blocked * SHIELD.absorb;
-      sim.fx.push({ k: "shield", x: p.x, y: p.y });
+      sim.fx.push({ k: "shield", x: p.x, y: p.y, z: p.z + 8 });
       amount -= blocked;
       if (p.shield <= 0) breakShield(sim, p, SHIELD.breakTime);
     }
@@ -55,6 +76,7 @@ export function kill(sim: Sim, p: Player, attacker: Player | null, by?: string) 
   p.stats.deaths++;
   p.respawnAt = sim.time + MATCH.respawn;
   p.shieldOn = p.air = p.ski = false;
+  if (p.mount) leaveOrnithopter(sim, p);
   if (p.riding) {
     p.riding = false;
     sim.worm.riders = sim.worm.riders.filter((id) => id !== p.id);
@@ -63,11 +85,18 @@ export function kill(sim: Sim, p: Player, attacker: Player | null, by?: string) 
   sim.feed.push(`${by ?? attacker?.name ?? "The desert"} ▸ ${p.name}`);
 }
 
-export function damageUnit(sim: Sim, u: Unit, amount: number) {
+export function damageUnit(sim: Sim, u: Unit, amount: number, by: Player | null = null) {
   if (u.hp <= 0) return;
+  if (u.kind === "outpost" && sim.time - u.hitAt > 25) sim.feed.push("Command outpost under attack!");
+  u.hitAt = sim.time;
   u.hp -= amount;
   if (u.hp > 0) return;
-  sim.fx.push({ k: "boom", x: u.x, y: u.y, r: 70 });
+  if (by && by.faction === "fremen") by.stats.structures++;
+  sim.fx.push({ k: "boom", x: u.x, y: u.y, z: u.z + 10, r: 70 });
+  if (u.pilot) {
+    const pilot = sim.player(u.pilot);
+    if (pilot) leaveOrnithopter(sim, pilot);
+  }
   sim.units = sim.units.filter((o) => o !== u);
   if (u.kind === "harvester") sim.feed.push(`Harvester destroyed: ${Math.round(u.load)} spice lost`);
   if (u.kind === "ornithopter") sim.feed.push("Ornithopter shot down");
@@ -85,71 +114,118 @@ export function damageUnit(sim: Sim, u: Unit, amount: number) {
 function hit(sim: Sim, t: Target, dmg: number, w: { type: DamageType; struct?: number }, owner: Player) {
   if (sim.time < owner.buffUntil) dmg *= 1.5;
   if (t.k === "player") damagePlayer(sim, t.p, dmg, w.type, owner);
-  else if (t.k === "unit") damageUnit(sim, t.u, dmg * (w.struct ?? (t.u.kind === "ornithopter" || t.u.kind === "turret" ? 1 : 0.15)));
+  else if (t.k === "unit") damageUnit(sim, t.u, dmg * (w.struct ?? (t.u.kind === "ornithopter" || t.u.kind === "turret" ? 1 : 0.15)), owner);
   else damageWorm(sim, dmg);
 }
 
 export function explode(
-  sim: Sim, at: Vec2, radius: number, dmg: number, struct: number, owner: Player, stun = 0,
+  sim: Sim, at: Vec3, radius: number, dmg: number, struct: number, owner: Player, stun = 0,
 ) {
-  sim.fx.push({ k: stun > 0 ? "flash" : "boom", x: at.x, y: at.y, r: radius });
+  sim.fx.push({ k: stun > 0 ? "flash" : "boom", x: at.x, y: at.y, z: at.z, r: radius });
+  const from = { ...at, z: at.z + 6 };
   let wormHit = false;
   for (const t of enemyTargets(sim, owner)) {
-    const d = Math.max(0, dist(at, t) - t.r);
+    const flat = Math.max(0, dist(at, t) - t.r);
+    const d = Math.hypot(flat, Math.max(0, t.z0 - at.z, at.z - t.z1));
     if (d > radius) continue;
     if (t.k === "worm") {
       if (wormHit) continue;
       wormHit = true;
     }
+    // Rock and walls shelter infantry from the blast.
+    if (t.k === "player" && traceWorld(from, middle(t)) < 1) continue;
     if (stun > 0 && t.k === "player") t.p.blindUntil = sim.time + stun;
     hit(sim, t, dmg * (1 - (d / radius) * 0.6), { type: "blast", struct }, owner);
   }
 }
 
-/** First enemy along a ray, plus the point where the ray stops. */
-function raycast(sim: Sim, owner: Player, angle: number, range: number): { target: Target | null; d: number } {
-  const cx = Math.cos(angle), cy = Math.sin(angle);
-  let best: Target | null = null;
-  let bestD = range;
-  for (const t of enemyTargets(sim, owner)) {
-    const rx = t.x - owner.x, ry = t.y - owner.y;
+interface Hitscan { dmg: number; range: number; spread: number; type: DamageType; struct?: number }
+
+/** Instant shot along the player's aim: stops at the first enemy, terrain or wall. */
+export function fireHitscan(sim: Sim, p: Player, w: Hitscan) {
+  const yaw = p.aim + (sim.rand() - 0.5) * 2 * w.spread;
+  const pitch = p.pitch + (sim.rand() - 0.5) * w.spread;
+  const cx = Math.cos(yaw), cy = Math.sin(yaw), rise = Math.tan(pitch);
+  const from = eye(p);
+  const flat = w.range * Math.cos(pitch);
+  let reach = flat * traceWorld(from, { x: p.x + cx * flat, y: p.y + cy * flat, z: from.z + rise * flat });
+  let target: Target | null = null;
+  for (const t of enemyTargets(sim, p, latency(sim, p))) {
+    const rx = t.x - p.x, ry = t.y - p.y;
     const along = rx * cx + ry * cy;
-    if (along < 0 || along - t.r > bestD) continue;
-    if (Math.abs(rx * cy - ry * cx) > t.r) continue;
+    if (along < 0 || Math.abs(rx * cy - ry * cx) > t.r) continue;
     const d = Math.max(0, along - t.r);
-    if (d < bestD) { bestD = d; best = t; }
+    if (d >= reach) continue;
+    const z = from.z + rise * along;
+    if (z < t.z0 - 2 || z > t.z1 + 2) continue;
+    reach = d;
+    target = t;
   }
-  return { target: best, d: bestD };
+  sim.fx.push({ k: "shot", x: p.x, y: p.y, z: from.z - 3, x2: p.x + cx * reach, y2: p.y + cy * reach, z2: from.z + rise * reach });
+  if (target) hit(sim, target, w.dmg, w, p);
 }
 
-function useWeapon(sim: Sim, p: Player, w: Weapon, input: Input) {
+interface Launch { dmg: number; blast: number; struct: number; stun: number; type: DamageType; speed: number; range: number }
+
+/** Projectiles fly straight; lobbed ones follow an arc that lands where the player aims. */
+export function launch(sim: Sim, p: Player, w: Launch, lob: boolean) {
+  const from = eye(p);
+  const cx = Math.cos(p.aim), cy = Math.sin(p.aim), rise = Math.tan(p.pitch);
+  if (lob) {
+    const reach = clamp(sim.input(p).reach, 30, w.range);
+    const t = reach / w.speed, g = 260;
+    const drop = clamp(rise * reach, -w.range, w.range);
+    sim.shots.push({
+      ...from, vx: cx * w.speed, vy: cy * w.speed, vz: drop / t + (g * t) / 2, gravity: g, ttl: t + 0.6,
+      dmg: w.dmg, blast: w.blast, struct: w.struct, stun: w.stun, type: w.type, owner: p.id,
+    });
+  } else {
+    const c = Math.cos(p.pitch);
+    sim.shots.push({
+      ...from, vx: cx * c * w.speed, vy: cy * c * w.speed, vz: Math.sin(p.pitch) * w.speed, gravity: 0, ttl: w.range / w.speed,
+      dmg: w.dmg, blast: w.blast, struct: w.struct, stun: w.stun, type: w.type, owner: p.id,
+    });
+  }
+}
+
+/** Where a thrown or placed item lands: along the aim, but never through a wall. */
+function throwPoint(sim: Sim, p: Player, max: number): Vec2 {
+  const r = clamp(sim.input(p).reach, 0, max);
+  const from = eye(p), x = p.x + Math.cos(p.aim) * r, y = p.y + Math.sin(p.aim) * r;
+  const k = traceWorld(from, { x, y, z: Math.max(from.z, ground(x, y) + 4) });
+  return { x: p.x + (x - p.x) * k * (k < 1 ? 0.85 : 1), y: p.y + (y - p.y) * k * (k < 1 ? 0.85 : 1) };
+}
+
+/** Targets in front of the player and not behind cover, for melee and sprayers. */
+function inCone(sim: Sim, p: Player, range: number, spread: number): { t: Target; d: number }[] {
+  const from = eye(p);
+  const out: { t: Target; d: number }[] = [];
+  for (const t of enemyTargets(sim, p, latency(sim, p))) {
+    const d = dist(p, t) - t.r;
+    if (d > range || (d > 0 && Math.abs(angleDiff(p.aim, Math.atan2(t.y - p.y, t.x - p.x))) > spread)) continue;
+    const z = from.z + Math.tan(p.pitch) * Math.max(0, d);
+    if (z < t.z0 - 14 - d * 0.2 || z > t.z1 + 14 + d * 0.2) continue;
+    if (traceWorld(from, middle(t)) < 1 && t.k === "player") continue;
+    out.push({ t, d });
+  }
+  return out.sort((a, b) => a.d - b.d);
+}
+
+function useWeapon(sim: Sim, p: Player, w: Weapon) {
   const cx = Math.cos(p.aim), cy = Math.sin(p.aim);
   switch (w.kind) {
     case "hitscan":
-      for (let i = 0; i < (w.pellets ?? 1); i++) {
-        const a = p.aim + (sim.rand() - 0.5) * 2 * (w.spread ?? 0);
-        const { target, d } = raycast(sim, p, a, w.range);
-        sim.fx.push({ k: "shot", x: p.x, y: p.y, x2: p.x + Math.cos(a) * d, y2: p.y + Math.sin(a) * d });
-        if (target) hit(sim, target, w.dmg, w, p);
-      }
+      for (let i = 0; i < (w.pellets ?? 1); i++) fireHitscan(sim, p, { ...w, spread: w.spread ?? 0 });
       break;
-    case "projectile": {
-      const range = w.blast ? clamp(input.reach, 40, w.range) : w.range;
-      const speed = w.speed ?? 300;
-      sim.shots.push({
-        x: p.x + cx * 12, y: p.y + cy * 12, vx: cx * speed, vy: cy * speed, ttl: range / speed,
-        dmg: w.dmg, blast: w.blast ?? 0, struct: w.struct ?? 0.15, stun: w.stun ?? 0, type: w.type, owner: p.id,
-      });
+    case "projectile":
+      launch(sim, p, {
+        dmg: w.dmg, blast: w.blast ?? 0, struct: w.struct ?? 0.15, stun: w.stun ?? 0, type: w.type,
+        speed: w.speed ?? 300, range: w.range,
+      }, !!w.blast);
       break;
-    }
     case "melee": {
-      sim.fx.push({ k: "melee", x: p.x + cx * 18, y: p.y + cy * 18 });
-      let best: Target | null = null, bestD = Infinity;
-      for (const t of enemyTargets(sim, p)) {
-        if (t.k === "player" && t.p.air) continue;
-        const d = dist(p, t) - t.r;
-        if (d < w.range && d < bestD && Math.abs(angleDiff(p.aim, Math.atan2(t.y - p.y, t.x - p.x))) < 1.1) { best = t; bestD = d; }
-      }
+      sim.fx.push({ k: "melee", x: p.x + cx * 14, y: p.y + cy * 14, z: p.z + 10 });
+      const best = inCone(sim, p, w.range, 1.1)[0]?.t;
       if (best) {
         const behind = best.k === "player" && p.cls === "fedaykin"
           && Math.abs(angleDiff(best.p.aim, Math.atan2(best.y - p.y, best.x - p.x))) < 1;
@@ -158,11 +234,13 @@ function useWeapon(sim: Sim, p: Player, w: Weapon, input: Input) {
       break;
     }
     case "cone": {
-      sim.fx.push({ k: p.faction === "harkonnen" ? "flame" : "acid", x: p.x, y: p.y, x2: p.x + cx * w.range, y2: p.y + cy * w.range });
+      const from = eye(p), c = Math.cos(p.pitch);
+      sim.fx.push({
+        k: p.faction === "harkonnen" ? "flame" : "acid", x: p.x, y: p.y, z: from.z - 3,
+        x2: p.x + cx * c * w.range, y2: p.y + cy * c * w.range, z2: from.z + Math.sin(p.pitch) * w.range,
+      });
       let wormHit = false;
-      for (const t of enemyTargets(sim, p)) {
-        if (dist(p, t) - t.r > w.range) continue;
-        if (Math.abs(angleDiff(p.aim, Math.atan2(t.y - p.y, t.x - p.x))) > (w.spread ?? 0.3)) continue;
+      for (const { t } of inCone(sim, p, w.range, w.spread ?? 0.3)) {
         if (t.k === "worm") { if (wormHit) continue; wormHit = true; }
         if (t.k === "player" && p.faction === "fremen") t.p.shield = Math.max(0, t.p.shield - 3);
         hit(sim, t, w.dmg, w, p);
@@ -204,10 +282,10 @@ function useWeapon(sim: Sim, p: Player, w: Weapon, input: Input) {
       const placed = sim.devices.find((d) => d.kind === "charge" && d.owner === p.id);
       if (placed) {
         sim.devices = sim.devices.filter((d) => d !== placed);
-        explode(sim, placed, w.blast ?? 50, w.dmg, w.struct ?? 1, p);
+        explode(sim, { ...placed, z: ground(placed.x, placed.y) }, w.blast ?? 50, w.dmg, w.struct ?? 1, p);
       } else {
-        const r = clamp(input.reach, 0, w.range);
-        sim.addDevice("charge", p.x + cx * r, p.y + cy * r, 10, 120, p.id);
+        const at = throwPoint(sim, p, w.range);
+        sim.addDevice("charge", at.x, at.y, 10, 120, p.id);
         p.cd[1] = sim.time + 0.4;
         return;
       }
@@ -216,12 +294,13 @@ function useWeapon(sim: Sim, p: Player, w: Weapon, input: Input) {
   }
 }
 
-function useAbility(sim: Sim, p: Player, input: Input): boolean {
+function useAbility(sim: Sim, p: Player): boolean {
   const cx = Math.cos(p.aim), cy = Math.sin(p.aim);
   switch (p.cls) {
     case "trooper":
       p.fuel = 100;
       p.vx += cx * 420; p.vy += cy * 420;
+      if (!p.rooted) { p.vz = Math.max(p.vz, 45); p.z += 8; p.air = true; }
       return true;
     case "engineer":
       if (callHarvester(sim, p)) return true;
@@ -243,8 +322,9 @@ function useAbility(sim: Sim, p: Player, input: Input): boolean {
       p.overUntil = sim.time + 6;
       return true;
     case "commander": {
-      const o = sim.addUnit("ornithopter", p.x, p.y, 260, p.id);
-      o.timer = 40;
+      const o = sim.addUnit("ornithopter", p.x, p.y, ORNI.hp, p.id);
+      o.z += 30;
+      o.timer = ORNI.escortTime;
       sim.evacBoostUntil = sim.time + 30;
       return true;
     }
@@ -255,8 +335,7 @@ function useAbility(sim: Sim, p: Player, input: Input): boolean {
     case "sandrider":
       return tryHook(sim, p);
     case "saboteur": {
-      const r = clamp(input.reach, 0, 60);
-      const x = p.x + cx * r, y = p.y + cy * r;
+      const { x, y } = throwPoint(sim, p, 60);
       if (isRock(x, y)) return false;
       sim.addDevice("thumper", x, y, 8, 22, p.id);
       return true;
@@ -268,8 +347,7 @@ function useAbility(sim: Sim, p: Player, input: Input): boolean {
       sim.addDevice("veil", p.x, p.y, 110, 9, p.id);
       return true;
     case "trapper": {
-      const r = clamp(input.reach, 0, 160);
-      const x = p.x + cx * r, y = p.y + cy * r;
+      const { x, y } = throwPoint(sim, p, 160);
       if (isRock(x, y)) return false;
       sim.addDevice("quicksand", x, y, 60, 18, p.id);
       return true;
@@ -279,18 +357,14 @@ function useAbility(sim: Sim, p: Player, input: Input): boolean {
   }
 }
 
-function useGadget(sim: Sim, p: Player, input: Input) {
-  const throwTo = (max: number) => {
-    const r = clamp(input.reach, 0, max);
-    return { x: p.x + Math.cos(p.aim) * r, y: p.y + Math.sin(p.aim) * r };
-  };
+function useGadget(sim: Sim, p: Player) {
   if (p.satchels > 0) {
     p.satchels--;
-    const at = throwTo(GADGET.satchelReach);
+    const at = throwPoint(sim, p, GADGET.satchelReach);
     sim.addDevice("satchel", at.x, at.y, 10, GADGET.satchelFuse, p.id);
   } else if (p.cls === "saboteur" && sim.time >= p.smokeAt) {
     p.smokeAt = sim.time + GADGET.smokeCd;
-    const at = throwTo(GADGET.smokeReach);
+    const at = throwPoint(sim, p, GADGET.smokeReach);
     sim.addDevice("smoke", at.x, at.y, GADGET.smokeRadius, GADGET.smokeTime, p.id);
   }
 }
@@ -303,20 +377,20 @@ export function stepCombat(sim: Sim, dt: number) {
     p.prevAlt = input.alt;
     const gadgetEdge = input.gadget && !p.prevGadget;
     p.prevGadget = input.gadget;
-    if (p.riding) continue;
-    if (gadgetEdge && p.faction === "fremen") useGadget(sim, p, input);
+    if (p.riding || p.mount) continue;
+    if (gadgetEdge && p.faction === "fremen") useGadget(sim, p);
     const def = CLASSES[p.cls];
     if (input.fire && sim.time >= p.cd[0]) {
       p.cd[0] = sim.time + def.primary.rate;
       p.camoUntil = 0;
-      useWeapon(sim, p, def.primary, input);
+      useWeapon(sim, p, def.primary);
     }
     const wantsAlt = def.secondary.kind === "charge" ? altEdge : input.alt;
     if (wantsAlt && sim.time >= p.cd[1]) {
       p.cd[1] = sim.time + def.secondary.rate;
-      useWeapon(sim, p, def.secondary, input);
+      useWeapon(sim, p, def.secondary);
     }
-    if (input.ability && sim.time >= p.cd[2] && useAbility(sim, p, input)) p.cd[2] = sim.time + def.ability.cd;
+    if (input.ability && sim.time >= p.cd[2] && useAbility(sim, p)) p.cd[2] = sim.time + def.ability.cd;
   }
   stepShots(sim, dt);
   stepDevices(sim, dt);
@@ -328,18 +402,26 @@ function stepShots(sim: Sim, dt: number) {
     const owner = sim.player(s.owner);
     if (!owner) continue;
     const step = Math.min(dt, s.ttl);
-    const nx = s.x + s.vx * step, ny = s.y + s.vy * step;
-    const len2 = (nx - s.x) ** 2 + (ny - s.y) ** 2 || 1;
-    let struck: Target | null = null, at = 1;
+    const next = { x: s.x + s.vx * step, y: s.y + s.vy * step, z: s.z + s.vz * step - (s.gravity * step * step) / 2 };
+    s.vz -= s.gravity * step;
+    const dx = next.x - s.x, dy = next.y - s.y, dz = next.z - s.z;
+    const len2 = dx * dx + dy * dy || 1;
+    const world = traceWorld(s, next);
+    let struck: Target | null = null, at = world;
     for (const t of enemyTargets(sim, owner)) {
-      const u = clamp(((t.x - s.x) * (nx - s.x) + (t.y - s.y) * (ny - s.y)) / len2, 0, 1);
-      if (Math.hypot(s.x + (nx - s.x) * u - t.x, s.y + (ny - s.y) * u - t.y) < t.r + 3 && u <= at) { struck = t; at = u; }
+      const u = clamp(((t.x - s.x) * dx + (t.y - s.y) * dy) / len2, 0, 1);
+      const z = s.z + dz * u;
+      if (u <= at && Math.hypot(s.x + dx * u - t.x, s.y + dy * u - t.y) < t.r + 3 && z > t.z0 - 3 && z < t.z1 + 3) { struck = t; at = u; }
     }
-    s.x += (nx - s.x) * at; s.y += (ny - s.y) * at;
+    s.x += dx * at; s.y += dy * at; s.z += dz * at;
     s.ttl -= step;
+    const stopped = !!struck || world < 1;
     if (s.blast > 0) {
-      if (struck || s.ttl <= 0) { explode(sim, s, s.blast, s.dmg, s.struct, owner, s.stun); continue; }
-    } else if (struck) { hit(sim, struck, s.dmg, s, owner); continue; }
+      if (stopped || s.ttl <= 0) { explode(sim, s, s.blast, s.dmg, s.struct, owner, s.stun); continue; }
+    } else if (stopped) {
+      if (struck) hit(sim, struck, s.dmg, s, owner);
+      continue;
+    }
     if (s.ttl > 0) live.push(s);
   }
   sim.shots = live;
@@ -350,14 +432,14 @@ function stepDevices(sim: Sim, dt: number) {
     const owner = sim.player(d.owner);
     if (sim.time >= d.until) {
       sim.devices = sim.devices.filter((o) => o !== d);
-      if (d.kind === "satchel" && owner) explode(sim, d, GADGET.satchelBlast, GADGET.satchelDmg, GADGET.satchelStruct, owner);
+      if (d.kind === "satchel" && owner) explode(sim, { ...d, z: ground(d.x, d.y) }, GADGET.satchelBlast, GADGET.satchelDmg, GADGET.satchelStruct, owner);
       continue;
     }
     if (d.kind === "tripwire" && sim.time >= d.armedAt && owner) {
-      const prey = sim.players.some((p) => p.alive && p.faction === "harkonnen" && !p.air && dist(p, d) < d.r);
+      const prey = sim.players.some((p) => p.alive && p.faction === "harkonnen" && !p.air && !p.mount && dist(p, d) < d.r);
       if (prey) {
         sim.devices = sim.devices.filter((o) => o !== d);
-        explode(sim, d, 45, 60, 0.5, owner);
+        explode(sim, { ...d, z: ground(d.x, d.y) }, 45, 60, 0.5, owner);
       }
     } else if (d.kind === "quicksand") {
       for (const p of sim.players) {
@@ -371,15 +453,16 @@ function stepDevices(sim: Sim, dt: number) {
   }
 }
 
-/** Can `viewer` see infantryman `t`? Used for snapshots, bots and turrets alike. */
-export function canSee(sim: Sim, viewer: Vec2, t: Player, range = 520): boolean {
+/** Can `viewer` see infantryman `t`? Used for snapshots, bots and turrets alike. `up` is the viewer's eye height. */
+export function canSee(sim: Sim, viewer: Vec3, t: Player, range = 520, up = GEAR.eye): boolean {
   const d = dist(viewer, t);
   if (sim.time < t.revealedUntil) return d < range * 2;
   if (d > range) return false;
   if (d > STORM.sight && (sim.inStorm(t.x, t.y) || sim.inStorm(viewer.x, viewer.y))) return false;
   if (t.faction === "fremen" && d > STORM.sight && sim.inVeil(t.x, t.y)) return false;
   if (isCamouflaged(sim, t) && d > 40) return false;
-  return true;
+  if (d < 20) return true;
+  return traceWorld({ x: viewer.x, y: viewer.y, z: viewer.z + up }, { x: t.x, y: t.y, z: t.z + GEAR.height - 1 }) >= 1;
 }
 
 export function isCamouflaged(sim: Sim, p: Player): boolean {

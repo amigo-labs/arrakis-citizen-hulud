@@ -1,5 +1,5 @@
-import { MATCH, WORM } from "../shared/config.ts";
-import { FORTRESS, H, W, angleDiff, clamp, dist, isRock } from "../shared/map.ts";
+import { CRAWL, MATCH, WORM } from "../shared/config.ts";
+import { FORTRESS, H, W, angleDiff, clamp, dist, ground, isRock } from "../shared/map.ts";
 import { breakShield, damagePlayer, damageUnit, kill } from "./combat.ts";
 import type { Player, Sim } from "./state.ts";
 
@@ -70,12 +70,12 @@ function grow(sim: Sim) {
 function bite(sim: Sim) {
   const w = sim.worm;
   const r = mawRadius(sim);
-  const reachesAir = w.momentum >= WORM.airMomentum;
+  const top = WORM.reachBase + w.momentum * WORM.reachMomentum;
   sim.fx.push({ k: "breach", x: w.x, y: w.y, r });
 
   for (const p of sim.players) {
     if (!p.alive || p.faction === "worm" || p.riding || isRock(p.x, p.y)) continue;
-    if (p.air && !reachesAir) continue;
+    if (p.mount || sim.alt(p) > top) continue;
     if (dist(p, w) > r) continue;
     kill(sim, p, null, "Shai-Hulud");
     w.soldiers++;
@@ -83,10 +83,15 @@ function bite(sim: Sim) {
   }
   let swallowed = 0;
   for (const u of [...sim.units]) {
-    if (u.kind === "outpost" || u.kind === "generator" || isRock(u.x, u.y) && u.kind !== "ornithopter") continue;
-    if (u.kind === "ornithopter" && !reachesAir) continue;
+    if (u.kind === "generator" || isRock(u.x, u.y) && u.kind !== "ornithopter") continue;
+    if (u.kind === "ornithopter" && sim.alt(u) > top) continue;
     if (u.kind === "harvester" && u.state === "drop") continue;
     if (dist(u, w) > r + 12) continue;
+    // A crawling outpost is too big to swallow, but out on the sand it takes a beating.
+    if (u.kind === "outpost") {
+      damageUnit(sim, u, CRAWL.breachDamage);
+      continue;
+    }
     if (u.kind === "harvester" && sim.time < w.digestUntil) {
       damageUnit(sim, u, WORM.digestDamage);
       continue;
@@ -98,6 +103,12 @@ function bite(sim: Sim) {
       w.digestUntil = sim.time + WORM.digest;
       sim.feed.push(`Shai-Hulud swallows a harvester with ${Math.round(u.load)} spice`);
     } else if (u.kind === "ornithopter") {
+      const pilot = u.pilot ? sim.player(u.pilot) : undefined;
+      if (pilot) {
+        pilot.mount = 0;
+        kill(sim, pilot, null, "Shai-Hulud");
+        w.soldiers++;
+      }
       w.ornithopters++;
       sim.feed.push("Shai-Hulud snatches an ornithopter from the sky");
     }
@@ -115,7 +126,7 @@ function bite(sim: Sim) {
     // Shockwave: strong enough to throw infantry off low rock.
     for (const p of sim.players) {
       const d = dist(p, w);
-      if (!p.alive || p.riding || p.air || p.faction === "worm" || d > 200) continue;
+      if (!p.alive || p.riding || p.mount || p.air || p.faction === "worm" || d > 200) continue;
       const pull = isRock(p.x, p.y) ? -1 : 1;
       const a = Math.atan2(p.y - w.y, p.x - w.x);
       p.vx += Math.cos(a) * pull * 420 * (1 - d / 260);
@@ -132,7 +143,7 @@ function advance(sim: Sim, speed: number, dt: number) {
   const w = sim.worm;
   const fortressOpen = w.riders.length === 2 && w.rideTime >= MATCH.rideToWin;
   const blocked = (x: number, y: number) =>
-    x < 20 || y < 20 || x > W - 20 || y > H - 20 || (isRock(x, y) && !(fortressOpen && dist({ x, y }, FORTRESS) < 420));
+    x < 20 || y < 20 || x > W - 20 || y > H - 20 || (isRock(x, y) && !(fortressOpen && dist({ x, y }, FORTRESS) < 560));
   // Slide along rock: take the free direction closest to the heading. The way back is always
   // free, so the worm can never wedge itself.
   const nose = 22;
@@ -205,7 +216,7 @@ function stepRide(sim: Sim, dt: number, struggle: number) {
   for (const p of sim.players) {
     if (p.alive && p.faction === "harkonnen" && !p.air && !isRock(p.x, p.y) && dist(p, w) < 30) kill(sim, p, driver);
   }
-  if (w.rideTime >= MATCH.rideToWin && dist(w, FORTRESS) < 200) {
+  if (w.rideTime >= MATCH.rideToWin && dist(w, FORTRESS) < 230) {
     sim.fx.push({ k: "breach", x: w.x, y: w.y, r: 120 });
     sim.finish("fremen", "Lisan al-Gaib! Shai-Hulud crashes through the walls of the Harkonnen fortress.");
   }
@@ -214,7 +225,7 @@ function stepRide(sim: Sim, dt: number, struggle: number) {
 function stepSurge(sim: Sim, dt: number) {
   const w = sim.worm;
   for (const p of sim.players) {
-    if (!p.alive || p.air || p.riding || p.faction === "worm") continue;
+    if (!p.alive || p.air || p.mount || p.riding || p.faction === "worm") continue;
     const d = dist(p, w);
     if (d > WORM.surgeRadius) continue;
     p.blindUntil = Math.max(p.blindUntil, sim.time + 1);
@@ -231,7 +242,7 @@ function stepVortex(sim: Sim, dt: number) {
     if (v.kind !== "vortex") continue;
     for (const p of sim.players) {
       const d = dist(p, v);
-      if (!p.alive || p.air || p.riding || p.faction === "worm" || d > v.r || d < 5 || isRock(p.x, p.y)) continue;
+      if (!p.alive || p.air || p.mount || p.riding || p.faction === "worm" || d > v.r || d < 5 || isRock(p.x, p.y)) continue;
       const f = 900 * (1 - d / (v.r * 1.3)) * dt;
       p.vx += ((v.x - p.x) / d) * f;
       p.vy += ((v.y - p.y) / d) * f;
@@ -322,10 +333,12 @@ export function stepWorm(sim: Sim, dt: number) {
   advance(sim, speed, dt);
   stepTrail(sim);
 
-  pl.x = w.x; pl.y = w.y; pl.aim = w.angle; pl.hp = w.hp;
+  pl.x = w.x; pl.y = w.y; pl.z = ground(w.x, w.y); pl.aim = w.angle; pl.hp = w.hp;
   w.riders.forEach((id, i) => {
     const p = sim.player(id)!;
     const seat = w.trail[1 + i * 2];
-    p.x = seat.x; p.y = seat.y; p.vx = p.vy = 0;
+    p.x = seat.x; p.y = seat.y; p.vx = p.vy = p.vz = 0;
+    p.z = ground(seat.x, seat.y) + 4 + WORM.radius[w.stage - 1];
+    p.air = false;
   });
 }
