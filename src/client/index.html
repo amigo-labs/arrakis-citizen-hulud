@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arrakis: Citizen Hulud</title>
+<meta name="description" content="One worm, five Harkonnen, six Fremen. An asymmetric battle for the spice, in the browser.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<canvas id="overlay"></canvas>
+<div id="hud" hidden>
+  <div id="top"><span id="clock"></span><div id="objective"></div></div>
+  <div id="feed" aria-live="polite"></div>
+  <div id="coach" hidden></div>
+  <div id="bars"></div>
+  <div id="slots"></div>
+  <div id="alert" role="status"></div>
+  <div id="prompt"></div>
+  <canvas id="map" width="480" height="298"></canvas>
+</div>
+<main id="menu">
+  <form id="join">
+    <h1>Arrakis<small>Citizen Hulud</small></h1>
+    <label class="name">Name <input id="name" maxlength="18" autocomplete="off" placeholder="Stranger"></label>
+    <div id="factions" role="radiogroup" aria-label="Faction"></div>
+    <div id="classes" role="radiogroup" aria-label="Class"></div>
+    <p id="about"></p>
+    <button id="go">Play now</button>
+    <div id="rooms">
+      <button type="button" id="create">Create a private room</button>
+      <label>Room code <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE"></label>
+      <button type="button" id="enter">Open room</button>
+    </div>
+    <div id="room" hidden>
+      <span>Private room <strong id="roomcode"></strong></span>
+      <button type="button" id="copy">Copy invitation link</button>
+      <button type="button" id="quit">Back to public play</button>
+    </div>
+    <p id="status" role="status"></p>
+    <details id="stats" hidden><summary>Statistics</summary><div id="statsbody"></div></details>
+  </form>
+</main>
+<section id="pause" hidden>
+  <div>
+    <h2>Paused for you, not for the desert</h2>
+    <button id="resume">Back to the game</button>
+    <label>Mouse sensitivity <input id="sens" type="range" min="0.3" max="2.5" step="0.1"></label>
+    <label>Volume <input id="volume" type="range" min="0" max="1" step="0.05"></label>
+    <label>Graphics
+      <select id="quality"><option value="auto">Automatic</option><option value="2">High</option><option value="1">Medium</option><option value="0">Low</option></select>
+    </label>
+    <p id="invite"></p>
+    <button id="lessons">Show the lessons again</button>
+    <button id="leave">Leave the match</button>
+  </div>
+</section>
+<section id="board" hidden></section>
+<section id="chronicle" hidden></section>
+<div id="lost" role="alert" hidden>Connection lost. A bot holds your place. Reconnecting…</div>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

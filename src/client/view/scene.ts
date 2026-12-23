@@ -1,0 +1,487 @@
+import * as THREE from "three";
+import { CLASSES, ORNI, WORM } from "../../shared/config.ts";
+import { COLS, H, ROWS, W, clamp, ground, traceWorld, type Vec3 } from "../../shared/map.ts";
+import type { Fx, Snapshot } from "../../shared/protocol.ts";
+import { Machine, Soldier, buildDevice } from "./models.ts";
+import { Particles, type Spray } from "./particles.ts";
+import { SUN, U, buildLandmarks, buildSky, buildTerrain } from "./terrain.ts";
+import { WormMesh } from "./worm.ts";
+
+const FX_LIFE: Partial<Record<Fx["k"], number>> = {
+  telegraph: 0.5, breach: 0.9, emp: 0.5, scan: 0.9, thump: 0.8, heal: 0.5, blow: 1.5, surge: 0.8,
+};
+const COLOR = { sand: 0xd9a266, smoke: 0x4a3a30, fire: 0xffa040, spice: 0xd2581e, blood: 0x6a1408, acid: 0xa9c94a, spark: 0xbfe6ff };
+
+/** Looking direction and mode; main.ts turns mouse movement into yaw and pitch. */
+export interface View { yaw: number; pitch: number }
+
+export class Scene {
+  readonly camera = new THREE.PerspectiveCamera(68, 1, 1, 9000);
+  readonly particles = new Particles();
+  private gl: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private sky = buildSky();
+  private sun = new THREE.DirectionalLight(0xffe0b0, 3.1);
+  private ambient = new THREE.HemisphereLight(0xc8d4e8, 0xc98a55, 2.3);
+  private blast = new THREE.PointLight(0xffa040, 0, 420, 1.3);
+  private fog = new THREE.Fog(0xe0a468, 700, 3400);
+  private soldiers = new Map<number, Soldier>();
+  private machines = new Map<number, Machine>();
+  private devices = new Map<number, THREE.Group>();
+  private worm = new WormMesh();
+  private tracers = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.35, 0.35), new THREE.MeshBasicMaterial({ color: 0xffe9a8 }), 96);
+  private shots = new THREE.InstancedMesh(new THREE.SphereGeometry(1.5, 8, 6), new THREE.MeshLambertMaterial({ color: 0x2a1c14 }), 96);
+  /** What the worm senses below ground instead of bodies. */
+  private blips = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ depthTest: false }), 64);
+  private storm: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
+  private lines: { a: THREE.Vector3; b: THREE.Vector3; until: number }[] = [];
+  private marks: { fx: Fx; born: number; life: number }[] = [];
+  private heat = new THREE.DataTexture(new Uint8Array(COLS * ROWS), COLS, ROWS, THREE.RedFormat);
+  private speeds = new Map<number, { x: number; y: number; v: number; a: number }>();
+  private shake = 0;
+  private distance = 40;
+  private dustClock = 0;
+  private look = new THREE.Vector3();
+  private started = false;
+  level = 2;
+
+  constructor(private canvas: HTMLCanvasElement) {
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    this.gl.shadowMap.enabled = true;
+    this.gl.toneMapping = THREE.ACESFilmicToneMapping;
+    this.gl.toneMappingExposure = 0.95;
+    this.sun.castShadow = true;
+    this.sun.shadow.camera.left = this.sun.shadow.camera.bottom = -260;
+    this.sun.shadow.camera.right = this.sun.shadow.camera.top = 260;
+    this.sun.shadow.camera.near = 10; this.sun.shadow.camera.far = 1400;
+    this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 1.2;
+    this.scene.fog = this.fog;
+    this.heat.magFilter = this.heat.minFilter = THREE.LinearFilter;
+    U.uHeat.value = this.heat;
+    this.storm = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16), new THREE.MeshBasicMaterial({
+      color: 0xb0763e, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    for (const m of [this.tracers, this.shots, this.blips]) { m.count = 0; m.frustumCulled = false; }
+    this.blips.renderOrder = 8;
+    this.scene.add(
+      this.sky, this.sun, this.sun.target, this.ambient, this.blast, buildTerrain(), buildLandmarks(),
+      this.worm.root, this.tracers, this.shots, this.blips, this.storm, this.particles.points,
+    );
+    this.setLevel(2);
+  }
+
+  /** 0 low, 1 medium, 2 high. */
+  setLevel(level: number) {
+    this.level = level;
+    this.sun.castShadow = level > 0;
+    const size = level === 2 ? 2048 : 1024;
+    if (this.sun.shadow.mapSize.x !== size) {
+      this.sun.shadow.mapSize.set(size, size);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.particles.scale = [0.4, 0.7, 1][level];
+    this.resize();
+  }
+
+  resize() {
+    this.gl.setPixelRatio(Math.min([0.75, 1, 1.75][this.level], (devicePixelRatio || 1) * (this.level === 0 ? 0.75 : 1)));
+    this.gl.setSize(innerWidth, innerHeight, false);
+    this.camera.aspect = innerWidth / Math.max(1, innerHeight);
+    this.camera.updateProjectionMatrix();
+    this.particles.setViewport(this.canvas.height, this.camera.fov);
+  }
+
+  /** Forget everything from the previous match or room. */
+  clear() {
+    for (const s of this.soldiers.values()) { this.scene.remove(s.root); s.dispose(); }
+    for (const m of this.machines.values()) { this.scene.remove(m.root); m.dispose(); }
+    for (const d of this.devices.values()) this.scene.remove(d);
+    this.soldiers.clear(); this.machines.clear(); this.devices.clear(); this.speeds.clear();
+    this.marks = []; this.lines = [];
+    this.started = false;
+  }
+
+  addFx(list: Fx[], now: number, s: Snapshot) {
+    const spray = (f: Fx, z: number, o: Spray) => this.particles.spray(f.x, f.y, z, o);
+    for (const f of list) {
+      const life = FX_LIFE[f.k];
+      if (life) this.marks.push({ fx: f, born: now, life });
+      const z = f.z ?? ground(f.x, f.y);
+      const near = Math.hypot(f.x - s.you.x, f.y - s.you.y);
+      switch (f.k) {
+        case "shot": {
+          const b = new THREE.Vector3(f.x2!, f.z2!, f.y2!);
+          this.lines.push({ a: new THREE.Vector3(f.x, z, f.y), b, until: now + 0.07 });
+          if (ground(f.x2!, f.y2!) > f.z2! - 5) this.particles.spray(f.x2!, f.y2!, f.z2!, { n: 3, speed: 14, up: 20, life: 0.4, size: 3, color: COLOR.sand, gravity: 60 });
+          break;
+        }
+        case "flame": case "acid": {
+          const d = { x: (f.x2! - f.x) * 2.6, y: (f.y2! - f.y) * 2.6, z: ((f.z2 ?? z) - z) * 2.6 };
+          this.particles.spray(f.x, f.y, z, { n: 7, speed: 22, life: 0.45, size: 6, color: f.k === "flame" ? COLOR.fire : COLOR.acid, grow: 30, alpha: 0.7 }, d);
+          break;
+        }
+        case "melee": spray(f, z, { n: 6, speed: 40, up: 20, life: 0.18, size: 2, color: 0xffffff }); break;
+        case "shield": spray(f, z, { n: 8, speed: 45, up: 30, life: 0.25, size: 2.2, color: COLOR.spark }); break;
+        case "flash": spray(f, z, { n: 14, speed: 60, up: 60, life: 0.4, size: 16, color: 0xffffff }); this.light(f, z, 0xffffff, 900); break;
+        case "boom": {
+          const big = clamp((f.r ?? 40) / 45, 0.7, 5);
+          spray(f, z, { n: 16 * big, speed: 60 * big, up: 60 * big, life: 0.5, size: 10 * big, color: COLOR.fire, grow: 10 });
+          spray(f, z, { n: 16 * big, speed: 34 * big, up: 45 * big, life: 1.8, size: 11 * big, color: COLOR.smoke, grow: 14, alpha: 0.5 });
+          this.light(f, z, COLOR.fire, 700 * big);
+          this.kick(7 * big * Math.max(0, 1 - near / 350));
+          break;
+        }
+        case "breach":
+          spray(f, z, { n: 150, speed: 150, up: 150, life: 1.7, size: 13, color: COLOR.sand, gravity: 115, spread: 34, grow: 8, alpha: 0.85 });
+          spray(f, z, { n: 45, speed: 70, up: 40, life: 3, size: 26, color: COLOR.sand, grow: 22, spread: 50, alpha: 0.38 });
+          this.kick(26 * Math.max(0, 1 - near / 750));
+          break;
+        case "surge": spray(f, z, { n: 80, speed: 170, up: 45, life: 1.2, size: 12, color: COLOR.sand, gravity: 40, grow: 10 }); this.kick(9 * Math.max(0, 1 - near / 400)); break;
+        case "blow":
+          spray(f, z, { n: 220, speed: 80, up: 260, life: 3, size: 13, color: COLOR.spice, gravity: 95, grow: 10, spread: 30 });
+          this.kick(10 * Math.max(0, 1 - near / 900));
+          break;
+        case "eat": spray(f, z + 8, { n: 14, speed: 30, up: 50, life: 0.7, size: 5, color: COLOR.blood, gravity: 90 }); break;
+        case "thump": spray(f, z, { n: 6, speed: 26, up: 12, life: 0.6, size: 5, color: COLOR.sand, grow: 6, alpha: 0.5 }); break;
+        case "heal": spray(f, z + 4, { n: 8, speed: 8, up: 24, life: 0.8, size: 2.5, color: 0xa7e07a }); break;
+        case "emp": spray(f, z + 10, { n: 40, speed: 160, up: 30, life: 0.5, size: 4, color: COLOR.spark }); break;
+      }
+    }
+  }
+
+  private kick(v: number) { this.shake = Math.max(this.shake, v); }
+  private light(f: Fx, z: number, color: number, power: number) {
+    if (power < this.blast.intensity) return;
+    this.blast.color.set(color);
+    this.blast.intensity = power;
+    this.blast.position.set(f.x, z + 12, f.y);
+  }
+
+  setHeat(vib: string) {
+    const raw = atob(vib), data = this.heat.image.data as Uint8Array;
+    for (let i = 0; i < raw.length && i < data.length; i++) data[i] = raw.charCodeAt(i);
+    this.heat.needsUpdate = true;
+  }
+
+  draw(s: Snapshot, view: View, now: number, dt: number) {
+    const me = s.you, worm = me.faction === "worm";
+    U.uTime.value = now;
+    const under = worm && s.worm && !["breach", "recover", "ridden"].includes(s.worm.state) ? 1 : 0;
+    // The spec's 0.25 s dissolve between daylight and seismic vision.
+    if (!this.started) U.uSonar.value = under;
+    U.uSonar.value += clamp(under - U.uSonar.value, -dt / 0.25, dt / 0.25);
+    const sonar = U.uSonar.value, dark = sonar > 0.5;
+
+    this.people(s, now, dt, dark);
+    this.vehicles(s, now, dt, dark);
+    this.gadgets(s, now, dt);
+    this.worm.update(s.worm, dt, now, worm);
+    if (s.worm) this.wormDust(s, dt, worm);
+    this.projectiles(s, now, sonar);
+    this.sense(s, dark);
+    this.ground(s, now);
+    this.weather(s, dt, sonar, now);
+    this.placeCamera(s, view, dt);
+
+    this.blast.intensity *= Math.exp(-9 * dt);
+    this.particles.points.visible = !dark;
+    this.particles.update(dt);
+    this.sun.intensity = 3.1 * (1 - sonar * 0.97);
+    this.ambient.intensity = 2.3 * (1 - sonar * 0.88);
+    this.sky.position.copy(this.camera.position);
+    const f = this.look;
+    // Moving the shadow box in whole steps keeps shadow edges from crawling.
+    const step = 8;
+    this.sun.target.position.set(Math.round(f.x / step) * step, 0, Math.round(f.z / step) * step);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(SUN, 700);
+    this.gl.render(this.scene, this.camera);
+    this.started = true;
+  }
+
+  private people(s: Snapshot, now: number, dt: number, dark: boolean) {
+    const seen = new Set<number>();
+    for (const p of s.players) {
+      if (p.mounted) continue;
+      seen.add(p.id);
+      let m = this.soldiers.get(p.id);
+      if (!m || m.cls !== p.cls) {
+        if (m) { this.scene.remove(m.root); m.dispose(); }
+        this.soldiers.set(p.id, (m = new Soldier(p.cls, p.faction)));
+        this.scene.add(m.root);
+      }
+      const old = this.speeds.get(p.id) ?? { x: p.x, y: p.y, v: 0, a: p.aim };
+      const dx = p.x - old.x, dy = p.y - old.y, v = Math.min(300, Math.hypot(dx, dy) / Math.max(dt, 0.001));
+      old.v += (v - old.v) * Math.min(1, dt * 10);
+      if (v > 4) old.a = Math.atan2(dy, dx);
+      old.x = p.x; old.y = p.y;
+      this.speeds.set(p.id, old);
+      m.update(p, dt, now, old.v, old.a);
+      m.root.visible = !dark;
+      if (p.ski && old.v > 40 && Math.random() < dt * 40) this.particles.spray(p.x, p.y, p.z, { n: 2, speed: 14, up: 22, life: 0.8, size: 5, color: COLOR.sand, gravity: 30, grow: 8, alpha: 0.6 });
+      if (p.air && p.faction === "harkonnen" && Math.random() < dt * 30) this.particles.spray(p.x, p.y, p.z + 3, { n: 1, speed: 6, up: -20, life: 0.5, size: 4, color: 0xc8b8a8, grow: 8, alpha: 0.35 });
+    }
+    for (const [id, m] of this.soldiers) if (!seen.has(id)) { this.scene.remove(m.root); m.dispose(); this.soldiers.delete(id); this.speeds.delete(id); }
+  }
+
+  private vehicles(s: Snapshot, now: number, dt: number, dark: boolean) {
+    const seen = new Set<number>();
+    for (const u of s.units) {
+      seen.add(u.id);
+      let m = this.machines.get(u.id);
+      if (!m) { this.machines.set(u.id, (m = new Machine(u.kind))); this.scene.add(m.root); }
+      m.update(u, dt, now);
+      m.root.visible = !dark || u.kind === "outpost" || u.kind === "generator";
+      if (u.kind === "harvester" && u.state === "harvest" && Math.random() < dt * 12) {
+        this.particles.spray(u.x + 30, u.y, u.z + 4, { n: 3, speed: 18, up: 40, life: 1.5, size: 8, color: COLOR.spice, gravity: 25, grow: 9, alpha: 0.6, spread: 14 });
+      }
+      if (u.state === "moving" && Math.random() < dt * 10) this.particles.spray(u.x, u.y, u.z, { n: 3, speed: 20, up: 14, life: 1.6, size: 10, color: COLOR.sand, grow: 12, alpha: 0.45, spread: 30 });
+      if (u.hp < u.maxHp * 0.4 && Math.random() < dt * 9) this.particles.spray(u.x, u.y, u.z + 24, { n: 1, speed: 6, up: 32, life: 2.4, size: 9, color: 0x1c1512, grow: 12, alpha: 0.6, spread: 8 });
+    }
+    for (const [id, m] of this.machines) if (!seen.has(id)) { this.scene.remove(m.root); m.dispose(); this.machines.delete(id); }
+  }
+
+  private gadgets(s: Snapshot, now: number, dt: number) {
+    const seen = new Set<number>();
+    for (const d of s.devices) {
+      seen.add(d.id);
+      let g = this.devices.get(d.id);
+      if (!g) {
+        g = buildDevice(d.kind);
+        g.position.set(d.x, ground(d.x, d.y), d.y);
+        this.devices.set(d.id, g);
+        this.scene.add(g);
+      }
+      const hammer = g.getObjectByName("hammer"), blink = g.getObjectByName("blink");
+      if (hammer) hammer.position.y = 13 + Math.abs(Math.sin(now * 3.5)) * 6;
+      if (blink) blink.visible = Math.sin(now * 16) > 0;
+      if (d.kind === "smoke" || d.kind === "veil") {
+        const color = d.kind === "smoke" ? 0x8a8078 : COLOR.sand;
+        if (Math.random() < dt * 40) this.particles.spray(d.x, d.y, ground(d.x, d.y) + 6, { n: 3, speed: 8, up: 9, life: 2.6, size: 36, color, grow: 7, alpha: 0.8, spread: d.r * 0.85 });
+      }
+      if (d.kind === "vortex" && Math.random() < dt * 40) {
+        const a = Math.random() * Math.PI * 2, r = d.r * (0.4 + Math.random() * 0.6), x = d.x + Math.cos(a) * r, y = d.y + Math.sin(a) * r;
+        this.particles.spray(x, y, ground(x, y) + 4, { n: 2, speed: 8, life: 1.4, size: 9, color: COLOR.sand, alpha: 0.6 }, { x: -Math.cos(a) * 90 - Math.sin(a) * 70, y: -Math.sin(a) * 90 + Math.cos(a) * 70, z: 5 });
+      }
+    }
+    for (const [id, g] of this.devices) if (!seen.has(id)) { this.scene.remove(g); this.devices.delete(id); }
+  }
+
+  private wormDust(s: Snapshot, dt: number, own: boolean) {
+    const w = s.worm!;
+    this.dustClock += dt;
+    if (own || w.state === "driven" || this.dustClock < 0.03) return;
+    this.dustClock = 0;
+    const z = ground(w.x, w.y);
+    if (w.state === "telegraph") this.particles.spray(w.x, w.y, z, { n: 7, speed: 40, up: 60, life: 0.8, size: 9, color: COLOR.sand, gravity: 90, spread: 40 });
+    else if (w.state === "under") this.particles.spray(w.x, w.y, z + 5, { n: 3, speed: 26, up: 40, life: 1.1, size: 9, color: COLOR.sand, gravity: 50, spread: 26, grow: 9, alpha: 0.6 });
+    else for (let i = 0; i < w.body.length; i += 6) this.particles.spray(w.body[i], w.body[i + 1], ground(w.body[i], w.body[i + 1]) + 3, { n: 1, speed: 30, up: 22, life: 1, size: 10, color: COLOR.sand, gravity: 40, spread: 26, grow: 10, alpha: 0.5 });
+  }
+
+  private projectiles(s: Snapshot, now: number, sonar: number) {
+    const o = new THREE.Object3D(), x = new THREE.Vector3(1, 0, 0), d = new THREE.Vector3();
+    this.lines = this.lines.filter((l) => l.until > now);
+    this.tracers.count = sonar > 0.5 ? 0 : Math.min(96, this.lines.length);
+    for (let i = 0; i < this.tracers.count; i++) {
+      const l = this.lines[this.lines.length - 1 - i];
+      d.copy(l.b).sub(l.a);
+      const len = Math.max(1, d.length());
+      o.position.copy(l.a).addScaledVector(d, 0.5);
+      o.quaternion.setFromUnitVectors(x, d.normalize());
+      o.scale.set(len, 1, 1);
+      o.updateMatrix();
+      this.tracers.setMatrixAt(i, o.matrix);
+    }
+    this.tracers.instanceMatrix.needsUpdate = true;
+    this.shots.count = Math.min(96, s.shots.length);
+    s.shots.slice(0, 96).forEach((b, i) => {
+      o.position.set(b.x, b.z, b.y); o.quaternion.identity(); o.scale.setScalar(b.k ? 1.4 : 0.7);
+      o.updateMatrix();
+      this.shots.setMatrixAt(i, o.matrix);
+    });
+    this.shots.instanceMatrix.needsUpdate = true;
+  }
+
+  private sense(s: Snapshot, dark: boolean) {
+    const list: { x: number; y: number; z: number; r: number; c: number }[] = [];
+    if (dark) {
+      for (const u of s.units) if (u.kind === "harvester" || u.kind === "turret" || u.kind === "ornithopter") list.push({ ...u, r: u.kind === "harvester" ? 26 : 12, c: 0xff7a2a });
+      for (const p of s.players) list.push({ ...p, r: p.shield ? 13 : 9, c: p.shield ? 0xff7a2a : p.faction === "fremen" ? 0x5fa8ff : 0xffc27a });
+      for (const d of s.devices) if (d.kind === "thumper") list.push({ x: d.x, y: d.y, z: ground(d.x, d.y), r: 14, c: 0xff5a1a });
+    }
+    const o = new THREE.Object3D(), c = new THREE.Color();
+    this.blips.count = Math.min(64, list.length);
+    list.slice(0, 64).forEach((b, i) => {
+      o.position.set(b.x, b.z + 6, b.y);
+      o.scale.set(b.r, b.r * 0.6, b.r);
+      o.updateMatrix();
+      this.blips.setMatrixAt(i, o.matrix);
+      this.blips.setColorAt(i, c.set(b.c));
+    });
+    this.blips.instanceMatrix.needsUpdate = true;
+    if (this.blips.instanceColor) this.blips.instanceColor.needsUpdate = true;
+  }
+
+  /** Feeds the terrain shader: spice fields, sonar emitters and rings. */
+  private ground(s: Snapshot, now: number) {
+    for (let i = 0; i < 8; i++) {
+      const f = s.fields[i];
+      U.uFields.value[i].set(f?.x ?? 0, f?.y ?? 0, f?.r ?? 0, f ? Math.min(1, f.amount / 1500) : 0);
+    }
+    for (let i = 0; i < 16; i++) {
+      const e = s.emitters?.[i], v = U.uEmitters.value[i];
+      // Emitters jump between cells; easing avoids flicker.
+      if (e && Math.hypot(v.x - e.x, v.y - e.y) < 1) v.z += (e.s - v.z) * 0.15;
+      else v.set(e?.x ?? 0, e?.y ?? 0, e?.s ?? 0, 0);
+    }
+    const c = new THREE.Color();
+    let n = 0;
+    const ring = (x: number, y: number, r: number, a: number, color: number) => {
+      if (n >= 20) return;
+      U.uMarks.value[n].set(x, y, r, a);
+      c.set(color);
+      U.uMarkColors.value[n++].set(c.r, c.g, c.b);
+    };
+    this.marks = this.marks.filter((m) => now - m.born < m.life);
+    for (const { fx, born, life } of this.marks) {
+      const t = clamp((now - born) / life, 0, 1), r = fx.r ?? 30, a = 1 - t;
+      if (fx.k === "telegraph") ring(fx.x, fx.y, r * (1.3 - t * 0.3), 1, 0xff5a2a);
+      else if (fx.k === "breach" || fx.k === "surge" || fx.k === "blow") ring(fx.x, fx.y, r + t * 130, a, 0xffe0b0);
+      else if (fx.k === "emp" || fx.k === "scan") ring(fx.x, fx.y, r * t, a, 0x8fd0ff);
+      else if (fx.k === "thump") ring(fx.x, fx.y, 10 + t * 110, a * 0.8, 0xffa04a);
+      else ring(fx.x, fx.y, 8 + t * 14, a, 0xa7e07a);
+    }
+    for (const d of s.devices) {
+      if (d.kind !== "quicksand" && d.kind !== "vortex") continue;
+      for (let i = 0; i < 3; i++) { const k = (now * 0.45 + i / 3) % 1; ring(d.x, d.y, d.r * (1 - k), k * 0.7, 0x4a2208); }
+    }
+    if (s.you.faction === "worm" && s.worm) ring(s.worm.x, s.worm.y, WORM.mawRadius + (s.wormSelf?.momentum ?? 0) * WORM.mawMomentumBonus, 0.75, s.wormSelf && s.wormSelf.breachCd > 0 ? 0x8a5a2a : 0xffe0a0);
+    for (; n < 20; n++) U.uMarks.value[n].w = 0;
+  }
+
+  private weather(s: Snapshot, dt: number, sonar: number, now: number) {
+    const inside = s.you.storm && s.you.faction !== "worm";
+    this.storm.visible = !!s.storm && !inside && sonar < 0.5;
+    if (s.storm) {
+      this.storm.position.set(s.storm.x, 0, s.storm.y);
+      this.storm.scale.set(s.storm.r * (1 + 0.02 * Math.sin(now)), 230, s.storm.r * (1 + 0.02 * Math.cos(now * 1.3)));
+      if (!inside && Math.random() < dt * 25) {
+        const a = Math.random() * Math.PI * 2;
+        this.particles.spray(s.storm.x + Math.cos(a) * s.storm.r, s.storm.y + Math.sin(a) * s.storm.r, 40, { n: 1, speed: 40, up: 20, life: 3, size: 120, color: 0xb0763e, grow: 20, alpha: 0.5 });
+      }
+    }
+    if (inside) this.particles.spray(this.look.x, this.look.z, this.look.y + 10, { n: 5, speed: 150, up: 8, life: 1, size: 14, color: COLOR.sand, spread: 80, alpha: 0.55 });
+    const k = Math.min(1, dt * 2.5), far = inside ? 110 : 3400, close = inside ? 5 : 700;
+    this.fog.near += (close - this.fog.near) * k;
+    this.fog.far += (far - this.fog.far) * k;
+    this.fog.color.setHex(inside ? 0xb07a45 : 0xe0a468).multiplyScalar(1 - sonar * 0.99);
+    ((this.sky.material as THREE.ShaderMaterial).uniforms.uDust.value) = clamp(1 - (this.fog.far - 110) / 1500, 0, 1);
+    if (!s.you.alive || sonar > 0 || this.level === 0) return;
+    // A little drifting sand, always.
+    if (Math.random() < dt * 14) this.particles.spray(this.look.x, this.look.z, this.look.y - 6, { n: 1, speed: 5, life: 2.2, size: 5, color: COLOR.sand, spread: 170, alpha: 0.35, grow: 4 }, { x: 60, y: 28, z: 3 });
+  }
+
+  private placeCamera(s: Snapshot, view: View, dt: number) {
+    const me = s.you, cam = this.camera, cy = Math.cos(view.yaw), sy = Math.sin(view.yaw);
+    let want: number, side = 0, pitch = view.pitch;
+    const focus = new THREE.Vector3();
+    if (me.faction === "worm") {
+      const deep = U.uSonar.value;
+      focus.copy(this.worm.focus);
+      if (!s.worm) focus.set(me.x, ground(me.x, me.y), me.y);
+      pitch = -clamp(0.42 + deep * 0.5 - view.pitch * 0.6, 0.12, 1.3);
+      want = 270 + deep * 190;
+      // Looking ahead of the head puts the prey, not the tail, in the middle.
+      focus.x += cy * 60 * deep; focus.z += sy * 60 * deep;
+    } else if (me.riding) { focus.set(me.x, me.z + 16, me.y); want = 150; pitch = Math.min(view.pitch, 0) - 0.12; }
+    else if (me.mount) { focus.set(me.x, me.z + 24, me.y); want = 95; }
+    else { focus.set(me.x, me.z + 17, me.y); want = me.alive ? 40 : 90; side = me.alive ? 9 : 0; }
+
+    const k = this.started ? 1 - Math.exp(-7 * dt) : 1;
+    this.distance += (want - this.distance) * k;
+    // Vertical smoothing hides steps on slopes without making the aim feel loose.
+    if (this.started && Math.hypot(this.look.x - focus.x, this.look.z - focus.z) < 150) focus.y = this.look.y + (focus.y - this.look.y) * (1 - Math.exp(-22 * dt));
+    this.look.copy(focus);
+    const pivot: Vec3 = { x: focus.x - sy * side, y: focus.z + cy * side, z: focus.y };
+    const back = this.distance, cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const to: Vec3 = { x: pivot.x - cy * cp * back, y: pivot.y - sy * cp * back, z: pivot.z - sp * back };
+    const free = me.faction === "worm" ? 1 : traceWorld(pivot, to);
+    const d = free < 1 ? Math.max(0.12, free - 0.1) : 1;
+    cam.position.set(pivot.x + (to.x - pivot.x) * d, pivot.z + (to.z - pivot.z) * d, pivot.y + (to.y - pivot.y) * d);
+    cam.position.y = Math.max(cam.position.y, ground(clamp(cam.position.x, 0, W), clamp(cam.position.z, 0, H)) + 3);
+    this.shake *= Math.exp(-4.5 * dt);
+    if (this.shake > 0.05 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      cam.position.x += (Math.random() - 0.5) * this.shake * 0.5;
+      cam.position.y += (Math.random() - 0.5) * this.shake * 0.5;
+      cam.position.z += (Math.random() - 0.5) * this.shake * 0.5;
+    }
+    cam.up.set(0, 1, 0);
+    cam.lookAt(cam.position.x + cy * cp, cam.position.y + sp, cam.position.z + sy * cp);
+    cam.updateMatrixWorld();
+  }
+
+  /** Where the crosshair points: the first body, wall or dune along the camera ray. */
+  aimPoint(s: Snapshot, view: View): Vec3 {
+    const c = this.camera.position, cp = Math.cos(view.pitch);
+    const d: Vec3 = { x: Math.cos(view.yaw) * cp, y: Math.sin(view.yaw) * cp, z: Math.sin(view.pitch) };
+    const from: Vec3 = { x: c.x, y: c.z, z: c.y }, far = 760;
+    const at = (t: number): Vec3 => ({ x: from.x + d.x * t, y: from.y + d.y * t, z: from.z + d.z * t });
+    let best = traceWorld(from, at(far)) * far;
+    // Nothing between the camera and the player may catch the ray.
+    const skip = Math.hypot(from.x - s.you.x, from.y - s.you.y) + 4;
+    const bodies = [
+      ...s.players.filter((p) => p.id !== s.you.id && p.faction !== s.you.faction && !p.mounted).map((p) => ({ ...p, r: 8, h: 17 })),
+      ...s.units.filter((u) => u.id !== s.you.mount).map((u) => ({ ...u, z: u.kind === "ornithopter" ? u.z - 8 : u.z, r: u.kind === "harvester" || u.kind === "outpost" ? 34 : 16, h: u.kind === "outpost" ? 50 : u.kind === "ornithopter" ? 18 : 34 })),
+    ];
+    for (const b of bodies) {
+      const t = ((b.x - from.x) * d.x + (b.y - from.y) * d.y) / Math.max(1e-3, d.x * d.x + d.y * d.y);
+      if (t < skip || t > best + b.r) continue;
+      const p = at(t);
+      if (Math.hypot(p.x - b.x, p.y - b.y) < b.r && p.z > b.z - 1 && p.z < b.z + b.h) best = Math.min(best, t);
+    }
+    return at(Math.max(best, skip + 14));
+  }
+
+  /** The most open direction from a point, preferring the middle of the map. */
+  openView(at: Vec3): number {
+    const home = Math.atan2(H / 2 - at.y, W / 2 - at.x);
+    let best = home, score = -1;
+    for (let i = 0; i < 24; i++) {
+      const a = home + (i / 24) * Math.PI * 2;
+      const free = traceWorld({ ...at, z: at.z + 16 }, { x: at.x + Math.cos(a) * 300, y: at.y + Math.sin(a) * 300, z: at.z + 16 });
+      const v = free + 0.25 * Math.cos(a - home);
+      if (v > score) { score = v; best = a; }
+    }
+    return best;
+  }
+
+  /** World position to CSS pixels; null when behind the camera. */
+  project(x: number, y: number, z: number): { x: number; y: number } | null {
+    const v = new THREE.Vector3(x, z, y).project(this.camera);
+    if (v.z > 1) return null;
+    return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight };
+  }
+
+  /** Slow flight over the desert behind the menu. */
+  idle(now: number, dt: number) {
+    U.uSonar.value = 0; U.uTime.value = now;
+    U.uWorm.value.z = 0;
+    for (const m of U.uMarks.value) m.w = 0;
+    this.worm.root.visible = this.storm.visible = false;
+    this.tracers.count = this.shots.count = this.blips.count = 0;
+    this.sun.intensity = 3.1; this.ambient.intensity = 2.3;
+    this.fog.color.setHex(0xe0a468); this.fog.near = 700; this.fog.far = 3400;
+    const a = now * 0.02 + 2.2, x = 1350 + Math.cos(a) * 700, y = 900 + Math.sin(a) * 420;
+    this.camera.position.set(x, 125, y);
+    this.camera.lookAt(x - Math.sin(a) * 300, 78, y + Math.cos(a) * 300);
+    this.look.set(x - Math.sin(a) * 200, 0, y + Math.cos(a) * 200);
+    this.sky.position.copy(this.camera.position);
+    this.sun.target.position.copy(this.look);
+    this.sun.position.copy(this.look).addScaledVector(SUN, 700);
+    this.particles.update(dt);
+    this.gl.render(this.scene, this.camera);
+  }
+}
+
+/** Longest useful range of what the player holds; used to colour the crosshair. */
+export const reachOf = (s: Snapshot) => (s.you.mount ? ORNI.gun.range : CLASSES[s.you.cls].primary.range);

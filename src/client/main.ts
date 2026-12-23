@@ -1,0 +1,359 @@
+import { CLASSES, ROSTER, TEAM_SIZE, type ClassId, type Faction } from "../shared/config.ts";
+import { clamp, type Vec3 } from "../shared/map.ts";
+import { emptyInput, type ScoreRow, type ServerMsg, type Snapshot, type Stats } from "../shared/protocol.ts";
+import { Audio } from "./audio.ts";
+import { Coach } from "./coach.ts";
+import { addFeed, showBoard, showChronicle, showStats, updateHud } from "./hud.ts";
+import { Connection, Prediction, Timeline } from "./net.ts";
+import { Overlay } from "./view/overlay.ts";
+import { Scene, type View } from "./view/scene.ts";
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>("view");
+
+const store = {
+  get(key: string, fallback: string) { try { return localStorage.getItem(`arrakis-${key}`) ?? fallback; } catch { return fallback; } },
+  set(key: string, value: string) { try { localStorage.setItem(`arrakis-${key}`, value); } catch { /* private mode */ } },
+};
+
+function startScene(): Scene {
+  try { return new Scene(canvas); } catch (e) {
+    $("status").textContent = "This game needs WebGL 2. Please enable hardware acceleration in your browser.";
+    $<HTMLButtonElement>("go").disabled = true;
+    throw e;
+  }
+}
+const scene = startScene();
+const overlay = new Overlay($<HTMLCanvasElement>("overlay"), scene);
+const audio = new Audio();
+const coach = new Coach($("coach"));
+const timeline = new Timeline();
+const prediction = new Prediction();
+const net = new Connection(receive, onStatus);
+
+let myId = 0;
+let board: ScoreRow[] = [];
+
+// ---- Menu ----
+const FACTIONS: Record<Faction, { name: string; line: string; help: string }> = {
+  harkonnen: {
+    name: "House Harkonnen", line: "Firepower, jetpacks, shields",
+    help: "Win: lift 10,000 spice, or hold E at the core of the Sietch labyrinth to arm an atomic charge.\nWASD move, Shift sprint, Space jetpack, Q shield, E calls the carryall early or boards an ornithopter. A shield on sand calls the worm.",
+  },
+  fremen: {
+    name: "The Fremen", line: "Stealth, thumpers, worm riding",
+    help: "Win: destroy all three command outposts, or ride Shai-Hulud with two Sandriders into the fortress in the north-west.\nWASD move, hold Shift to ski down dunes, rocks and dunes are cover. G throws smoke (Saboteur) or satchels looted from the freighter.",
+  },
+  worm: {
+    name: "Shai-Hulud", line: "One player. Everything is food",
+    help: "Win: devour 15 soldiers, 4 harvesters and 2 ornithopters, or outlast the clock.\nSteer with the mouse or A/D. Hunt the rings, stay clear of red rock. Dive with Space to build momentum and reach flyers.",
+  },
+};
+const stored = store.get("faction", "harkonnen");
+let faction: Faction = Object.hasOwn(FACTIONS, stored) ? (stored as Faction) : "harkonnen";
+let cls: ClassId = ROSTER[faction][0];
+let free: Record<Faction, number> | null = null;
+let busy = false;
+
+function radio(parent: HTMLElement, checked: boolean, html: string, onPick: () => void, disabled = false) {
+  const b = document.createElement("button");
+  b.type = "button"; b.disabled = disabled;
+  b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(checked));
+  b.innerHTML = html;
+  b.onclick = onPick;
+  parent.append(b);
+}
+
+const link = () => `${location.origin}/#${net.code}`;
+
+function drawMenu() {
+  document.body.dataset.faction = faction;
+  const f = $("factions"), c = $("classes");
+  f.replaceChildren(); c.replaceChildren();
+  for (const id of Object.keys(FACTIONS) as Faction[]) {
+    const seats = free ? `${free[id]} of ${TEAM_SIZE[id]} open` : TEAM_SIZE[id] === 1 ? "1 player" : `${TEAM_SIZE[id]} players`;
+    radio(f, id === faction, `<strong>${FACTIONS[id].name}</strong><span>${FACTIONS[id].line}<br>${seats}</span>`,
+      () => { faction = id; cls = ROSTER[id][0]; store.set("faction", id); drawMenu(); }, free?.[id] === 0);
+  }
+  if (faction !== "worm") for (const id of ROSTER[faction]) radio(c, id === cls, CLASSES[id].name, () => { cls = id; drawMenu(); });
+  const d = CLASSES[cls];
+  $("about").textContent = FACTIONS[faction].help
+    + (faction === "worm" ? "" : `\n\n${d.name}: ${d.primary.name}, ${d.secondary.name}. F: ${d.ability.name} (${d.ability.hint}).`);
+  $("rooms").hidden = !!net.code;
+  $("room").hidden = !net.code;
+  $("roomcode").textContent = net.code;
+  const go = $<HTMLButtonElement>("go");
+  go.disabled = busy || (!!net.code && (!free || free[faction] === 0));
+  go.textContent = net.code ? "Enter this room" : "Play now";
+}
+
+const say = (text: string) => { $("status").textContent = text; };
+
+function toMenu(status = "Empty places are played by bots.") {
+  myId = 0; busy = false;
+  timeline.clear(); prediction.clear(); scene.clear(); overlay.clear(); coach.stop();
+  if (document.pointerLockElement) document.exitPointerLock();
+  audio.quiet();
+  $("menu").hidden = false;
+  for (const id of ["hud", "pause", "lost"]) $(id).hidden = true;
+  showChronicle(null); showBoard(null);
+  say(status);
+  drawMenu();
+  loadStats();
+}
+
+function loadStats() {
+  fetch("/api/stats").then((r) => r.json()).then((s) => showStats(s as Stats)).catch(() => { /* the menu works without */ });
+}
+
+async function newRoom(path: string): Promise<string | null> {
+  const res = await fetch(path, { method: "POST" }).catch(() => null);
+  const body = await res?.json().catch(() => null) as { code?: string; error?: string } | null;
+  if (!body?.code) say(body?.error ?? "The server does not answer. Please try again.");
+  return body?.code ?? null;
+}
+
+async function openRoom(code: string) {
+  code = code.trim().toUpperCase();
+  if (!/^[A-Z]{5}$/.test(code)) return say("A room code has five letters.");
+  const res = await fetch(`/api/rooms/${code}`).catch(() => null);
+  if (!res) return say("The server does not answer. Please try again.");
+  if (!res.ok) { history.replaceState(null, "", location.pathname); return say(`Room ${code} does not exist (any more).`); }
+  history.replaceState(null, "", `#${code}`);
+  free = null;
+  net.open(code);
+  say("Share the link with your friends. Empty places are played by bots.");
+  drawMenu();
+}
+
+$("join").onsubmit = async (e) => {
+  e.preventDefault();
+  if (busy || (net.code && !free)) return;
+  audio.start();
+  lock();
+  const wish = { name: $<HTMLInputElement>("name").value, faction, cls };
+  store.set("name", wish.name);
+  (document.activeElement as HTMLElement | null)?.blur();
+  if (net.code) return net.join(wish);
+  busy = true; drawMenu(); say("Looking for a match…");
+  const code = await newRoom(`/api/quick?faction=${faction}`);
+  if (!code) { busy = false; if (document.pointerLockElement) document.exitPointerLock(); return drawMenu(); }
+  net.open(code);
+  net.wish = wish;
+};
+$("create").onclick = async () => { const code = await newRoom("/api/rooms"); if (code) openRoom(code); };
+$("enter").onclick = () => openRoom($<HTMLInputElement>("code").value);
+$("code").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("enter").click(); } };
+$("copy").onclick = () => navigator.clipboard.writeText(link()).then(() => say("Link copied."), () => say(`Copy this link: ${link()}`));
+$("quit").onclick = () => { history.replaceState(null, "", location.pathname); net.close(); free = null; toMenu(); };
+window.addEventListener("hashchange", () => { if (!myId && location.hash.length > 1) openRoom(location.hash.slice(1)); });
+
+// ---- Network ----
+function onStatus(s: "off" | "connecting" | "open" | "lost") {
+  $("lost").hidden = !(s === "lost" && myId);
+  if (s === "lost" && !myId) { free = null; say("Connection lost. Reconnecting…"); drawMenu(); }
+}
+
+function receive(m: ServerMsg) {
+  const now = performance.now();
+  switch (m.t) {
+    case "lobby": if (!myId && location.hash.length > 1) { free = m.free; drawMenu(); } break;
+    case "error": {
+      // In a private room the player can pick another side; everywhere else the attempt is over.
+      if (!net.code || location.hash.length <= 1) { net.close(); free = null; history.replaceState(null, "", location.pathname); }
+      toMenu(m.msg);
+      break;
+    }
+    case "expired":
+      net.close(); free = null;
+      history.replaceState(null, "", location.pathname);
+      toMenu(m.why === "idle" ? "You were away for a while, so your place is free again." : m.why === "replaced" ? "This match continues in another tab." : "Your seat is gone. Start a new match.");
+      break;
+    case "joined":
+      myId = m.id; busy = false;
+      timeline.clear(); prediction.clear(); scene.clear();
+      keys.clear(); input = { ...emptyInput(), seq: input.seq };
+      net.wish = { name: m.name, faction: m.faction, cls: m.cls };
+      document.body.dataset.faction = m.faction;
+      $("menu").hidden = true; $("hud").hidden = false;
+      showChronicle(null);
+      coach.begin(m.faction);
+      view.pitch = m.faction === "worm" ? 0 : -0.08;
+      facing = false;
+      showPause();
+      break;
+    case "start": timeline.clear(); prediction.clear(); scene.clear(); showChronicle(null); facing = false; break;
+    case "feed": addFeed(m.msg); break;
+    case "board": board = m.rows; if (!$("board").hidden) showBoard(board, myId); break;
+    case "end": showChronicle(m.end, m.restartIn, myId); break;
+    case "snap":
+      if (!myId) break;
+      timeline.push(m, now);
+      prediction.reconcile(m);
+      if (!facing) {
+        facing = true;
+        view.yaw = scene.openView(m.you);
+      }
+      scene.addFx(m.fx, now / 1000, m);
+      if (m.vib) scene.setHeat(m.vib);
+      audio.update(m); audio.play(m.fx, m, view.yaw);
+      updateHud(m); coach.update(m, now);
+      if (m.you.faction === "harkonnen" && m.tick % 4 === 0) overlay.map($<HTMLCanvasElement>("map"), m, view.yaw);
+      break;
+  }
+}
+
+// ---- Settings and pause ----
+let sensitivity = Number(store.get("sens", "1")) || 1;
+let quality = store.get("quality", "auto");
+audio.volume = clamp(Number(store.get("volume", "0.7")), 0, 1);
+scene.setLevel(quality === "auto" ? 2 : clamp(Number(quality) || 0, 0, 2));
+$<HTMLInputElement>("sens").value = String(sensitivity);
+$<HTMLInputElement>("volume").value = String(audio.volume);
+$<HTMLSelectElement>("quality").value = quality;
+$("sens").oninput = (e) => { sensitivity = Number((e.target as HTMLInputElement).value); store.set("sens", String(sensitivity)); };
+$("volume").oninput = (e) => { audio.volume = Number((e.target as HTMLInputElement).value); store.set("volume", String(audio.volume)); };
+$("quality").onchange = (e) => {
+  quality = (e.target as HTMLSelectElement).value;
+  store.set("quality", quality);
+  scene.setLevel(quality === "auto" ? 2 : Number(quality));
+};
+$("lessons").onclick = () => { const f = timeline.latest?.you.faction; if (f) coach.begin(f, true); lock(); };
+$("resume").onclick = () => lock();
+$("leave").onclick = () => { net.leave(); free = null; history.replaceState(null, "", location.pathname); toMenu(); };
+
+const locked = () => document.pointerLockElement === canvas;
+function lock() {
+  audio.start();
+  // Browsers refuse a new lock for about a second after Escape; the pause panel then simply stays.
+  Promise.resolve(canvas.requestPointerLock() as unknown as Promise<void> | undefined).catch(() => { showPause(); });
+}
+function showPause() {
+  $("pause").hidden = !myId || locked();
+  $("invite").textContent = net.code ? `Friends can join this match: ${link()}` : "";
+}
+document.addEventListener("pointerlockchange", () => {
+  if (!locked()) { keys.clear(); mouse.left = mouse.right = false; }
+  showPause();
+});
+
+// ---- Input ----
+let input = emptyInput();
+const keys = new Set<string>();
+const mouse = { left: false, right: false };
+const view: View = { yaw: 0, pitch: -0.08 };
+let facing = false;
+let aim: Vec3 = { x: 0, y: 0, z: 0 };
+
+window.addEventListener("keydown", (e) => {
+  if (!myId || e.ctrlKey || e.metaKey || !$("pause").hidden) return;
+  if (["Space", "Tab"].includes(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  keys.add(e.code);
+  if (e.code === "Tab") showBoard(board, myId);
+  if (e.code === "KeyQ") input.shield = !input.shield;
+  if (e.code === "KeyM") audio.muted = !audio.muted;
+  if (e.code === "KeyH") coach.skip();
+  const n = /^Digit([1-6])$/.exec(e.code);
+  const mine = timeline.latest?.you.faction;
+  const pick = n && mine && ROSTER[mine][Number(n[1]) - 1];
+  if (pick && mine !== "worm") { net.send({ t: "class", cls: pick }); addFeed(`Next deployment: ${CLASSES[pick].name}`); }
+});
+window.addEventListener("keyup", (e) => { keys.delete(e.code); if (e.code === "Tab") showBoard(null); });
+window.addEventListener("blur", () => { keys.clear(); mouse.left = mouse.right = false; showBoard(null); });
+window.addEventListener("mousemove", (e) => {
+  if (!locked()) return;
+  const k = 0.0022 * sensitivity;
+  // Some browsers report one huge jump right after locking.
+  view.yaw += clamp(e.movementX, -250, 250) * k;
+  view.pitch = clamp(view.pitch - clamp(e.movementY, -250, 250) * k, -1.25, 1.1);
+});
+window.addEventListener("mousedown", (e) => {
+  if (!locked()) return;
+  if (e.button === 0) mouse.left = true;
+  if (e.button === 2) mouse.right = true;
+});
+window.addEventListener("mouseup", (e) => { if (e.button === 0) mouse.left = false; if (e.button === 2) mouse.right = false; });
+window.addEventListener("contextmenu", (e) => { if (myId) e.preventDefault(); });
+window.addEventListener("resize", () => scene.resize());
+
+function sample() {
+  const on = (...codes: string[]) => codes.some((c) => keys.has(c));
+  const side = Number(on("KeyD", "ArrowRight")) - Number(on("KeyA", "ArrowLeft"));
+  const ahead = Number(on("KeyW", "ArrowUp")) - Number(on("KeyS", "ArrowDown"));
+  const me = timeline.latest?.you, c = Math.cos(view.yaw), s = Math.sin(view.yaw);
+  if (me?.faction === "worm") {
+    input.mx = side; input.my = -ahead;
+    input.aim = Math.atan2(s, c); input.pitch = 0; input.reach = 0;
+  } else {
+    // Movement follows the camera, except on the worm's back, where A and D shift your weight.
+    input.mx = me?.riding ? side : c * ahead - s * side;
+    input.my = me?.riding ? 0 : s * ahead + c * side;
+    const from = shown?.you ?? me;
+    if (from) {
+      const dx = aim.x - from.x, dy = aim.y - from.y;
+      input.reach = Math.hypot(dx, dy);
+      input.aim = Math.atan2(dy, dx);
+      input.pitch = clamp(Math.atan2(aim.z - (from.z + (from.mount ? 5 : 13)), Math.max(1, input.reach)), -1.4, 1.4);
+    }
+  }
+  input.fire = mouse.left; input.alt = mouse.right;
+  input.jump = on("Space"); input.shift = on("ShiftLeft", "ShiftRight");
+  input.ability = on("KeyF"); input.interact = on("KeyE"); input.gadget = on("KeyG");
+  input.seq++;
+  input.seen = timeline.seen;
+}
+
+/** One input per server tick, no matter how fast or irregular the frames are. */
+let nextInput = 0;
+function pump(now: number) {
+  if (!myId || !timeline.latest) { nextInput = now; return; }
+  if (now - nextInput > 200) nextInput = now;
+  while (nextInput <= now) {
+    sample();
+    net.send({ t: "input", i: input });
+    prediction.step(input, nextInput);
+    nextInput += 50;
+  }
+}
+// Keeps going while the tab is in the background and no frames are drawn.
+setInterval(() => pump(performance.now()), 25);
+
+// ---- Frame loop ----
+let shown: Snapshot | null = null;
+let before = performance.now();
+let slow = 0, frames = 0, since = performance.now();
+
+function frame() {
+  requestAnimationFrame(frame);
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - before) / 1000);
+  before = now;
+  pump(now);
+  shown = myId ? timeline.at(now) : null;
+  if (!shown) { scene.idle(now / 1000, dt); if (myId) overlay.clear(); return; }
+  prediction.apply(shown, now, dt);
+  scene.draw(shown, view, now / 1000, dt);
+  if (shown.you.faction !== "worm") aim = scene.aimPoint(shown, view);
+  overlay.draw(shown, view, aim, now / 1000);
+  adapt(now);
+}
+
+/** Automatic graphics: step down after several seconds below 40 frames per second. */
+function adapt(now: number) {
+  frames++;
+  if (now - since < 2000) return;
+  const fps = (frames * 1000) / (now - since);
+  frames = 0; since = now;
+  slow = fps < 40 && !document.hidden ? slow + 1 : 0;
+  if (quality !== "auto" || slow < 2 || scene.level === 0) return;
+  slow = 0;
+  scene.setLevel(scene.level - 1);
+}
+
+$<HTMLInputElement>("name").value = store.get("name", "");
+toMenu();
+const ticket = Connection.savedTicket();
+if (ticket) { say("Returning to your match…"); net.open(ticket.code, ticket.token); }
+else if (location.hash.length > 1) openRoom(location.hash.slice(1));
+requestAnimationFrame(frame);
