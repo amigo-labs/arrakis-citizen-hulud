@@ -38,29 +38,46 @@ kbd { font: 600 .85em system-ui, sans-serif; border: 1px solid #ffffff50; paddin
 @media (max-width: 1180px) { #slots { bottom: 180px; } }
 
 #menu { position: fixed; inset: 0; display: grid; place-items: center; overflow: auto; padding: 24px; background: linear-gradient(#2b140850, #120b06d8); }
-#join { width: min(760px, 100%); display: grid; gap: 16px; }
-h1 { margin: 0; font: 400 clamp(40px, 8.5vw, 78px)/1.05 var(--title); }
-h1 small { display: block; font-size: .36em; line-height: 1.7; letter-spacing: .08em; color: #ffd9a0; }
-.name { display: flex; gap: 10px; align-items: center; }
+#join { width: min(620px, 100%); display: grid; gap: 14px; }
+h1 { margin: 0 0 -6px; }
+h1 img { display: block; width: auto; max-width: 100%; height: clamp(130px, 27vh, 290px); margin-left: -14px; }
 input { flex: 1; font: inherit; color: inherit; background: var(--panel); border: 1px solid #ffffff30; padding: 9px 12px; }
-#factions { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
-#classes { display: flex; flex-wrap: wrap; gap: 8px; min-height: 38px; }
+#factions { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 6px; }
+#classes { display: flex; flex-wrap: wrap; gap: 6px; }
 button { font: inherit; color: inherit; background: var(--panel); border: 1px solid #ffffff30; padding: 9px 13px; cursor: pointer; text-align: left; }
 button:hover { border-color: var(--accent); }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button[aria-checked="true"] { border-color: var(--accent); background: #000000b0; }
 button:disabled { opacity: .45; cursor: default; }
-#factions strong { display: block; font: 400 15.5px/1.7 var(--title); }
+#factions strong { display: block; font: 400 12.5px/1.8 var(--title); white-space: nowrap; }
 #factions span { font-size: 13px; }
-#about { margin: 0; background: var(--panel); padding: 12px 14px; font-size: 14px; white-space: pre-line; min-height: 9.5em; }
-#go { background: var(--accent); color: #170d05; font-weight: 600; text-align: center; padding: 13px; }
+#factions button { padding: 9px 11px; }
+#factions button[aria-checked="true"] { box-shadow: inset 0 -3px var(--accent); }
+#classes button { padding: 7px 10px; font-size: 14px; }
+/* As tall as the longest text, so the button below does not jump. */
+#about { margin: 0; background: var(--panel); padding: 10px 14px; font-size: 14px; display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; align-content: start; min-height: 7.9em; }
+#about dt { color: var(--accent); }
+#about dd { margin: 0; }
+#start { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.4fr); gap: 10px; align-items: center; }
+#start input { min-width: 0; padding: 13px 12px; }
+#go { background: var(--accent); color: #170d05; font-weight: 600; font-size: 17px; text-align: center; padding: 12px; }
+#go:hover { filter: brightness(1.12); }
 #status { margin: 0; font-size: 13px; min-height: 1.4em; }
 
 #rooms, #room { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-#rooms label { display: flex; gap: 8px; align-items: center; margin-left: auto; }
-#code { width: 6.5em; flex: none; text-transform: uppercase; letter-spacing: .12em; }
+#rooms { padding: 10px 0 4px; }
+#code { width: 5.6em; flex: none; text-transform: uppercase; letter-spacing: .12em; }
 #room strong { font-size: 24px; letter-spacing: .14em; color: var(--accent); margin: 0 8px 0 4px; }
-#stats { background: var(--panel); padding: 10px 14px; font-size: 14px; }
+#join details { font-size: 14px; margin: -6px 0; }
+#join details p { margin: 6px 0; }
+#join a { color: inherit; }
+#statsbody { background: var(--panel); padding: 10px 14px; margin-top: 6px; }
+summary:hover { color: var(--accent); }
+summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#join #friends { margin: 0; }
+#friends summary { background: var(--panel); border: 1px solid #ffffff30; padding: 10px 14px; font-size: 15px; }
+#friends summary:hover { border-color: var(--accent); color: inherit; }
+#settings { position: fixed; top: 20px; right: 24px; }
 summary { cursor: pointer; }
 .win { display: grid; grid-template-columns: 150px 1fr 44px; gap: 10px; align-items: center; }
 .win i { height: 9px; background: linear-gradient(var(--c), var(--c)) no-repeat 0 / calc(var(--v) * 100%) 100%, #00000070; }
@@ -95,8 +112,7 @@ select { font: inherit; color: inherit; background: #120b06; border: 1px solid #
 #offer { background: var(--panel); border-left: 3px solid var(--accent); padding: 12px 14px; }
 #offer p { margin: 0 0 10px; }
 #offer div { display: flex; flex-wrap: wrap; gap: 8px; }
-#trial, #privacy, #source { margin: 0; font-size: 12px; opacity: .7; }
-#source a { color: inherit; }
+#trial { margin: 0; font-size: 12px; opacity: .75; }
 #story { display: grid; justify-items: center; gap: 10px; }
 #again { font-family: system-ui, sans-serif; }
 #rate { width: min(560px, 92vw); font: 15px/1.4 system-ui, sans-serif; text-align: left; }
@@ -116,7 +132,5 @@ select { font: inherit; color: inherit; background: #120b06; border: 1px solid #
 @media (min-width: 1100px) {
   /* The chosen figure stands to the right of the menu. */
   #menu { place-items: center start; padding-left: max(24px, 5vw); background: linear-gradient(90deg, #120b06e0 25%, #120b0600 68%); }
-  #join { width: min(640px, 50vw); gap: 13px; }
-  h1 { font-size: 64px; }
-  #classes button { padding: 8px 10px; font-size: 14px; }
+  #join { width: min(640px, 50vw); }
 }

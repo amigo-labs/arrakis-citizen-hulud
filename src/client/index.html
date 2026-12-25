@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arrakis: Citizen Hulud</title>
 <meta name="description" content="One giant sandworm against two armies. An asymmetric 3D battle for the spice, for 5 to 14 players.">
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/png" href="./art/icon.png">
+<meta property="og:title" content="Arrakis: Citizen Hulud">
+<meta property="og:image" content="https://raw.githubusercontent.com/amigo-labs/arrakis-citizen-hulud/main/docs/images/logo.jpg">
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -23,34 +25,41 @@
 </div>
 <main id="menu">
   <form id="join">
-    <h1>Arrakis<small>Citizen Hulud</small></h1>
+    <h1><img src="./art/logo.webp" width="960" height="637" alt="Arrakis: Citizen Hulud"></h1>
     <p id="phone" hidden>This game needs a keyboard and a mouse. Please open it on a computer.</p>
-    <label class="name">Name <input id="name" maxlength="18" autocomplete="off" placeholder="Stranger"></label>
-    <div id="factions" role="radiogroup" aria-label="Faction"></div>
-    <div id="classes" role="radiogroup" aria-label="Class"></div>
-    <p id="about"></p>
-    <button id="go">Play now</button>
-    <div id="offer" hidden><p></p><div></div></div>
-    <div id="rooms">
-      <span><button type="button" id="create">Create a private room</button> <select id="size" aria-label="Players in the private room"></select></span>
-      <label>Room code <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE"></label>
-      <button type="button" id="enter">Open room</button>
-    </div>
     <div id="room" hidden>
       <span>Private room <strong id="roomcode"></strong></span>
       <button type="button" id="copy">Copy invitation link</button>
       <button type="button" id="quit">Back to public play</button>
     </div>
+    <div id="factions" role="radiogroup" aria-label="Side"></div>
+    <div id="classes" role="radiogroup" aria-label="Class"></div>
+    <dl id="about"></dl>
+    <div id="start">
+      <label for="name">Name</label><input id="name" maxlength="18" autocomplete="off" placeholder="Stranger">
+      <button id="go">Play now</button>
+    </div>
     <p id="status" role="status"></p>
+    <div id="offer" hidden><p></p><div></div></div>
+    <details id="friends"><summary>Play with friends</summary>
+      <div id="rooms">
+        <span><button type="button" id="create">Create a room</button> for <select id="size" aria-label="Players in the private room"></select></span>
+        <span><label for="code">or join with a code</label> <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE"> <button type="button" id="enter">Join</button></span>
+      </div>
+    </details>
+    <details id="controls"><summary>Controls</summary><p id="keys"></p></details>
     <details id="stats" hidden><summary>Statistics</summary><div id="statsbody"></div></details>
+    <details id="legal"><summary>About this game</summary>
+      <p>Unofficial fan project. Beta: errors and frame rates are reported automatically, without your name.</p>
+      <p>Free software under the AGPL, without any warranty. <a href="https://github.com/amigo-labs/arrakis-citizen-hulud" target="_blank" rel="noopener">Source code</a>. Title font: <a href="https://github.com/amigo-labs/arrakis-citizen-hulud/blob/main/src/client/fonts/Dune_Rise-OFL.txt" target="_blank" rel="noopener">Dune Rise</a> by Fontswan</p>
+    </details>
     <p id="trial" hidden></p>
-    <p id="privacy">Beta: errors and frame rates are reported automatically, without your name.</p>
-    <p id="source">Free software under the AGPL, without any warranty. <a href="https://github.com/amigo-labs/arrakis-citizen-hulud" target="_blank" rel="noopener">Source code</a>. Title font: <a href="https://github.com/amigo-labs/arrakis-citizen-hulud/blob/main/src/client/fonts/Dune_Rise-OFL.txt" target="_blank" rel="noopener">Dune Rise</a> by Fontswan</p>
+    <button type="button" id="settings">Settings</button>
   </form>
 </main>
 <section id="pause" hidden>
   <div>
-    <h2>Paused for you, not for the desert</h2>
+    <h2 id="pausetitle">Paused for you, not for the desert</h2>
     <button id="resume">Back to the game</button>
     <label>Mouse sensitivity <input id="sens" type="range" min="0.3" max="2.5" step="0.1"></label>
     <label>Volume <input id="volume" type="range" min="0" max="1" step="0.05"></label>
@@ -58,10 +67,10 @@
       <select id="quality"><option value="auto">Automatic</option><option value="2">High</option><option value="1">Medium</option><option value="0">Low</option></select>
     </label>
     <p id="invite"></p>
-    <p>Calls to your team: <kbd>C</kbd> look here, <kbd>V</kbd> danger, <kbd>X</kbd> help me, <kbd>B</kbd> on my way</p>
+    <p class="ingame">Calls to your team: <kbd>C</kbd> look here, <kbd>V</kbd> danger, <kbd>X</kbd> help me, <kbd>B</kbd> on my way</p>
     <details id="opinion"><summary>Give feedback</summary></details>
-    <button id="lessons">Show the lessons again</button>
-    <button id="leave">Leave the match</button>
+    <button id="lessons" class="ingame">Show the lessons again</button>
+    <button id="leave" class="ingame">Leave the match</button>
   </div>
 </section>
 <section id="board" hidden></section>

@@ -47,23 +47,28 @@ const mouseLess = matchMedia("not all and (any-pointer: fine)");
 mouseLess.onchange = () => drawMenu();
 
 // ---- Menu ----
-const FACTIONS: Record<Faction, { name: string; line: string; help: (g: Goals) => string }> = {
+const FACTIONS: Record<Faction, { name: string; line: string; goal: (g: Goals) => string; keys: string }> = {
   harkonnen: {
     name: "House Harkonnen", line: "Firepower, jetpacks, shields",
-    help: (g) => `Win: lift ${g.quota.toLocaleString("en")} spice, or hold E at the core of the Sietch labyrinth to arm an atomic charge.\nWASD move, Shift sprint, Space jetpack, Q shield, E calls the carryall early or boards an ornithopter. A shield on sand calls the worm.`,
+    goal: (g) => `Lift ${g.quota.toLocaleString("en")} spice, or arm an atomic charge at the core of the Sietch labyrinth.`,
+    keys: "WASD move, Shift sprint, Space jetpack, Q shield. E calls the carryall early, boards an ornithopter and, when held at the core of the Sietch, arms the charge. A shield on sand calls the worm.",
   },
   fremen: {
     name: "The Fremen", line: "Stealth, thumpers, worm riding",
-    help: () => "Win: destroy all three command outposts, or ride Shai-Hulud with two Sandriders into the fortress in the north-west.\nWASD move, hold Shift to ski down dunes, rocks and dunes are cover. G throws smoke (Saboteur) or satchels looted from the freighter.",
+    goal: () => "Destroy all three command outposts, or ride Shai-Hulud with two Sandriders into the fortress in the north-west.",
+    keys: "WASD move, hold Shift to ski down dunes. Rocks and dunes are cover. G throws smoke (Saboteur) or satchels looted from the freighter.",
   },
   worm: {
     name: "Shai-Hulud", line: "One player. Everything is food",
-    help: (g) => `Win: devour ${g.soldiers} soldiers${g.ornithopters ? "," : " and"} ${MATCH.devourHarvesters} harvesters${g.ornithopters ? ` and ${g.ornithopters} ornithopter${g.ornithopters > 1 ? "s" : ""}` : ""}, or outlast the clock.\nSteer with the mouse or A/D. Hunt the rings, stay clear of red rock. Dive with Space to build momentum and reach flyers.`,
+    goal: (g) => `Devour ${g.soldiers} soldiers${g.ornithopters ? "," : " and"} ${MATCH.devourHarvesters} harvesters${g.ornithopters ? ` and ${g.ornithopters} ornithopter${g.ornithopters > 1 ? "s" : ""}` : ""}, or outlast the clock.`,
+    keys: "Steer with the mouse or A/D. Hunt the rings, stay clear of red rock. Dive with Space to build momentum and reach flyers.",
   },
 };
 const stored = store.get("faction", "harkonnen");
 let faction: Faction = Object.hasOwn(FACTIONS, stored) ? (stored as Faction) : "harkonnen";
-let cls: ClassId = ROSTER[faction][0];
+/** The class last played on a side. */
+const usual = (f: Faction): ClassId => { const c = store.get(`class-${f}`, ""); return ROSTER[f].find((x) => x === c) ?? ROSTER[f][0]; };
+let cls = usual(faction);
 let free: Record<Faction, number> | null = null;
 /** Participants in the room we are in, bots included. */
 let size = SIZE.standard;
@@ -74,27 +79,38 @@ function radio(parent: HTMLElement, checked: boolean, html: string, onPick: () =
   b.type = "button"; b.disabled = disabled;
   b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(checked));
   b.innerHTML = html;
+  b.tabIndex = checked ? 0 : -1;
   b.onclick = onPick;
   parent.append(b);
 }
+/** Arrow keys walk through the choices, as in any group of radio buttons. */
+for (const id of ["factions", "classes"]) $(id).onkeydown = (e) => {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], all = [...$(id).querySelectorAll<HTMLButtonElement>("button:enabled")];
+  if (!step || !all.length) return;
+  e.preventDefault();
+  all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length].click();
+};
 
 const link = () => `${location.origin}/#${net.code}`;
 
 function drawMenu() {
   document.body.dataset.faction = faction;
-  const f = $("factions"), c = $("classes");
+  const f = $("factions"), c = $("classes"), held = [f, c].find((x) => x.contains(document.activeElement));
   f.replaceChildren(); c.replaceChildren();
   const n = free ? size : SIZE.standard, team = teams(n);
   for (const id of Object.keys(FACTIONS) as Faction[]) {
-    const seats = free ? `${free[id]} of ${team[id]} open` : team[id] === 1 ? "1 player" : `${team[id]} players`;
-    radio(f, id === faction, `<strong>${FACTIONS[id].name}</strong><span>${FACTIONS[id].line}<br>${seats}</span>`,
-      () => { faction = id; cls = ROSTER[id][0]; store.set("faction", id); drawMenu(); }, free?.[id] === 0);
+    const seats = free ? `${free[id]} of ${team[id]} open` : "";
+    radio(f, id === faction, `<strong>${FACTIONS[id].name}</strong><span>${FACTIONS[id].line}${seats && `<br>${seats}`}</span>`,
+      () => { faction = id; cls = usual(id); store.set("faction", id); drawMenu(); }, free?.[id] === 0);
   }
-  if (faction !== "worm") for (const id of ROSTER[faction]) radio(c, id === cls, CLASSES[id].name, () => { cls = id; drawMenu(); });
+  if (faction !== "worm") for (const id of ROSTER[faction]) radio(c, id === cls, CLASSES[id].name, () => { cls = id; store.set(`class-${faction}`, id); drawMenu(); });
+  held?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
   const d = CLASSES[cls];
-  $("about").textContent = FACTIONS[faction].help(goals(n))
-    + (faction === "worm" ? "" : `\n\n${d.name}: ${d.primary.name}, ${d.secondary.name}. F: ${d.ability.name} (${d.ability.hint}).`);
-  $("rooms").hidden = !!net.code;
+  const row = (name: string, text: string) => `<dt>${name}</dt><dd>${text}</dd>`;
+  $("about").innerHTML = row("Goal", FACTIONS[faction].goal(goals(n)))
+    + (faction === "worm" ? "" : row("Weapons", `${d.primary.name}, ${d.secondary.name}`) + row("Ability", `${d.ability.name}: ${d.ability.hint}`));
+  $("keys").textContent = FACTIONS[faction].keys;
+  $("friends").hidden = !!net.code;
   $("room").hidden = !net.code;
   $("roomcode").textContent = net.code;
   const go = $<HTMLButtonElement>("go");
@@ -156,7 +172,7 @@ function showOffer(o: Offer) {
     buttons.append(b);
   };
   for (const f of Object.keys(FACTIONS) as Faction[]) {
-    if (o.free[f] > 0) button(`Join as ${FACTIONS[f].name}`, () => { faction = f; cls = ROSTER[f][0]; store.set("faction", f); drawMenu(); play(o.code); });
+    if (o.free[f] > 0) button(`Join as ${FACTIONS[f].name}`, () => { faction = f; cls = usual(f); store.set("faction", f); drawMenu(); play(o.code); });
   }
   button(`Start a new match as ${FACTIONS[faction].name}`, () => play(null, true));
   box.hidden = false;
@@ -292,7 +308,19 @@ $("quality").onchange = (e) => {
   scene.setLevel(quality === "auto" ? 2 : Number(quality));
 };
 $("lessons").onclick = () => { const f = timeline.latest?.you.faction; if (f) coach.begin(f, true); lock(); };
-$("resume").onclick = () => lock();
+$("resume").onclick = () => { if (myId) lock(); else settings(false); };
+/** The pause panel also serves as the settings of the menu. */
+function settings(open: boolean) {
+  $("pause").hidden = !open;
+  if (open) { inGame(false); $("resume").focus(); } else $("settings").focus();
+}
+function inGame(on: boolean) {
+  $("pausetitle").textContent = on ? "Paused for you, not for the desert" : "Settings";
+  $("resume").textContent = on ? "Back to the game" : "Done";
+  for (const el of document.querySelectorAll<HTMLElement>("#pause .ingame")) el.hidden = !on;
+}
+$("settings").onclick = () => settings(true);
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !myId && !$("pause").hidden) settings(false); });
 $("again").onclick = () => lock();
 $("leave").onclick = () => { net.leave(); free = null; history.replaceState(null, "", location.pathname); toMenu(); };
 
@@ -304,6 +332,7 @@ function lock() {
 }
 function showPause() {
   $("pause").hidden = !myId || locked() || !$("chronicle").hidden;
+  if (myId) inGame(true);
   $("invite").textContent = net.code ? `Friends can join this match: ${link()}` : "";
 }
 document.addEventListener("pointerlockchange", () => {

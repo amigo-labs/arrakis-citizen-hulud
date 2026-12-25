@@ -146,7 +146,7 @@ export function showChronicle(end: GameEnd | null, restartIn = 0, me = 0, last =
 /** Lifetime numbers in the menu. */
 export function showStats(s: Stats) {
   $("trial").hidden = s.left === undefined;
-  if (s.left !== undefined) $("trial").textContent = `This is a test server with limited playing time per day, shared by everyone. Left today: ${Math.round(s.left * 100)}%`;
+  if (s.left !== undefined) $("trial").textContent = `Test server, for everyone together: ${Math.round(s.left * 100)}% of today's playing time left`;
   const el = $("stats") as HTMLDetailsElement;
   el.hidden = s.matches === 0;
   if (!s.matches) return;
