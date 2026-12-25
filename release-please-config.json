@@ -1,0 +1,37 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "simple",
+  "include-v-in-tag": true,
+  "include-component-in-tag": false,
+  "bump-minor-pre-major": true,
+  "bump-patch-for-minor-pre-major": false,
+  "draft": true,
+  "force-tag-creation": true,
+  "bootstrap-sha": "55bfa702de9dae78854b0d833d81b43aebaa2ba9",
+  "pull-request-title-pattern": "chore: release Arrakis ${version}",
+  "pull-request-header": "Automated release proposed by release-please. Merging this PR tags the version and builds and publishes the release (programs for Windows, macOS and Linux; server image; SHA256SUMS).",
+  "changelog-sections": [
+    {"type": "feat", "section": "Features"},
+    {"type": "fix", "section": "Bug Fixes"},
+    {"type": "perf", "section": "Performance Improvements"},
+    {"type": "revert", "section": "Reverts"},
+    {"type": "docs", "section": "Documentation", "hidden": true},
+    {"type": "refactor", "section": "Code Refactoring", "hidden": true},
+    {"type": "test", "section": "Tests", "hidden": true},
+    {"type": "build", "section": "Build System", "hidden": true},
+    {"type": "ci", "section": "Continuous Integration", "hidden": true},
+    {"type": "chore", "section": "Miscellaneous", "hidden": true}
+  ],
+  "packages": {
+    ".": {
+      "package-name": "arrakis-citizen-hulud",
+      "changelog-path": "CHANGELOG.md",
+      "extra-files": [
+        {"type": "json", "path": "package.json", "jsonpath": "$.version"},
+        {"type": "json", "path": "desktop/package.json", "jsonpath": "$.version"},
+        {"type": "json", "path": "desktop/package-lock.json", "jsonpath": "$.version"},
+        {"type": "json", "path": "desktop/package-lock.json", "jsonpath": "$.packages[''].version"}
+      ]
+    }
+  }
+}

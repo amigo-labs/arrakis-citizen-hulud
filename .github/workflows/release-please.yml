@@ -1,0 +1,51 @@
+name: Release Please
+
+# As in Blinzel and Pincel: every push to main opens or refreshes the release
+# PR (version in package.json and desktop/, CHANGELOG.md from the Conventional
+# Commits since the last release). Merging it tags v<version>, creates the
+# release as a draft and builds and publishes it (release.yml).
+#
+# Token: RELEASE_PLEASE_TOKEN (a fine-grained PAT with contents and
+# pull-requests write), so CI also runs on the release PR. Without it the
+# workflow's own token is used, which needs "Allow GitHub Actions to create
+# and approve pull requests" (Settings, Actions, General) and starts no CI on
+# that PR.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  release:
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    # A called workflow's jobs cannot hold more than the call site grants.
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag }}
