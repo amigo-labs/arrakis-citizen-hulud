@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0](https://github.com/amigo-labs/arrakis-citizen-hulud/compare/v0.2.0...v0.3.0) (2026-12-25)
+
+
+### Features
+
+* carved rock faces, soft shadows, shade in corners, sunlight in the dust and sand blowing over the dunes ([f30278d](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/f30278dc9bfcb252618d385e3b1a7e5c76506184))
+* new logo and icon, and a clearer menu with settings and keyboard control ([f30278d](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/f30278dc9bfcb252618d385e3b1a7e5c76506184))
+* private rooms for 5 to 14 players ([d3e3e48](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/d3e3e482e3dbbc7d49c45d985f06642ce5eabbc3))
+* private rooms for 5 to 14 players ([b2f9a9c](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/b2f9a9c6a97abebd4e7947c3326d0f26a7b048e2))
+* private rooms for up to 15 players: seven Harkonnen against seven Fremen and the worm ([a5a7385](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/a5a73858fa15db250770fdf640a80b9de2929637))
+* private rooms for up to 15 players: seven Harkonnen against seven Fremen and the worm ([6ccf9d6](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/6ccf9d60f495018f642ecbac2898a8b6790542c7))
+* the game is free software under the AGPL-3.0 ([f30278d](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/f30278dc9bfcb252618d385e3b1a7e5c76506184))
+* the game speaks German too, following the language of the browser or system ([#10](https://github.com/amigo-labs/arrakis-citizen-hulud/issues/10)) ([f30278d](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/f30278dc9bfcb252618d385e3b1a7e5c76506184))
+* the online test server shows how much playing time is left today and ends the day after a full round ([f30278d](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/f30278dc9bfcb252618d385e3b1a7e5c76506184))
+* thunderous new sound: a roaring worm, war drums, horns and choir that follow the battle ([#11](https://github.com/amigo-labs/arrakis-citizen-hulud/issues/11)) ([dccc64f](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/dccc64f9531b496b3af42f52b660a36b9ddceb31))
+* titles in the lettering of the film ([f30278d](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/f30278dc9bfcb252618d385e3b1a7e5c76506184))
+
+
+### Bug Fixes
+
+* fairer goals for matches with 13 players ([e29bbe9](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/e29bbe92ceffdd6930788c60377c5fba21fc2648))
+
 ## [0.2.0](https://github.com/amigo-labs/arrakis-citizen-hulud/compare/v0.1.0...v0.2.0) (2026-12-25)
 
 
