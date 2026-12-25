@@ -37,7 +37,7 @@ export class Audio {
   private last: Snapshot | null = null;
   private yaw = 0;
   private voices = 0;
-  private steps = new Map<number, { x: number; y: number; d: number }>();
+  private steps = new Map<number, { x: number; y: number; d: number; n: number }>();
   private nextGroan = 0; private nextBeat = 0; private nextAlarm = 0; private nextIdle = 0; private hushed = false;
   /** 0..1, from the settings. */
   volume = 0.7;
@@ -239,12 +239,14 @@ export class Audio {
     for (const p of s.players) {
       seen.add(p.id);
       const me = p.id === s.you.id, last = this.steps.get(p.id);
-      if (!last) { this.steps.set(p.id, { x: p.x, y: p.y, d: 0 }); continue; }
+      if (!last) { this.steps.set(p.id, { x: p.x, y: p.y, d: 0, n: p.id }); continue; }
       last.d += Math.hypot(p.x - last.x, p.y - last.y); last.x = p.x; last.y = p.y;
       if (p.air || p.ski || p.mounted || p.riding) { last.d = 0; continue; }
-      if (last.d < 30) continue;
-      last.d = last.d > 90 ? 0 : last.d - 30;
       const heavy = p.faction === "harkonnen", rock = isRock(p.x, p.y);
+      // Fremen walk without rhythm on sand.
+      const length = heavy || rock ? 25 : 25 * (1 + 0.32 * Math.sin(last.n * 2.4) + 0.14 * Math.sin(last.n * 5.1));
+      if (last.d < length) continue;
+      last.d = last.d > 90 ? 0 : last.d - length; last.n++;
       const name: SoundName = rock ? (heavy ? "stepRockHeavy" : "stepRock") : heavy ? "stepSandHeavy" : "stepSand";
       this.shot(name, me ? { vol: heavy ? 0.16 : 0.09, echo: 0.05 } : { vol: heavy ? 0.4 : 0.22, x: p.x, y: p.y, range: 130 * ear, echo: 0.05 });
     }

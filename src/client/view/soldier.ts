@@ -4,14 +4,55 @@ import type { PlayerView } from "../../shared/protocol.ts";
 import { face, type Face } from "./face.ts";
 import { DISPLAY, uPost } from "./post.ts";
 import { Clay, noise, ramp } from "./sculpt.ts";
-import { contact, mesh, pivot, settle, type Kit, type Look, type V3 } from "./kit.ts";
+import { BALL, HIP, SHIN, THIGH, bend, foot, run, sneak, unsteady, type Foot, type Gait } from "./gait.ts";
+import { ground, isRock } from "../../shared/map.ts";
+import { bone, contact, mesh, pivot, settle, skin, type Kit, type Look, type V3, type Weigh } from "./kit.ts";
 
 // Ten units are about a metre: legs 8.7, shoulders at 14, crown at 17.4.
-const HIP = 8.7, THIGH = 4.2;
 /** Height of the shoulders above the hip; the arms and the weapon turn around it. */
 const SHOULDER = 5.3;
 /** Middle of the head above the hip. */
 const HEAD = 7.65;
+/** Where the back bends, above the hip. */
+const CHEST = 2.3;
+
+// ---- The skeleton: where bones meet, the body bends smoothly instead of coming apart ----
+
+const share = (a: number, b: number, v: number) => { const k = Math.max(0, Math.min(1, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
+/** Leg around the hip: thigh, shin, foot, toes. */
+const KNEE: V3 = [0.05, -THIGH, 0], FOOT: V3 = [0, -THIGH - SHIN, 0], TOES: V3 = [BALL, -THIGH - SHIN - 0.45, 0];
+const LEG: Weigh = (x, y) => {
+  const foot = share(FOOT[1] + 0.95, FOOT[1] + 0.3, y);
+  if (foot > 0) { const toes = share(TOES[0] - 0.3, TOES[0] + 0.3, x) * foot; return [1, 1 - foot, 2, foot - toes, 3, toes]; }
+  const shin = share(KNEE[1] + 0.65, KNEE[1] - 0.65, y);
+  return [0, 1 - shin, 1, shin];
+};
+/** Trunk around the hip: pelvis, back, chest, head. */
+const TRUNK: Weigh = (_x, y) => {
+  const chest = share(CHEST - 1.5, CHEST + 1.3, y), pelvis = share(1.1, -0.9, y), head = share(5.8, 7.4, y) * 0.6;
+  return [0, pelvis, 1, (1 - pelvis) * (1 - chest), 2, chest * (1 - pelvis) * (1 - head), 3, chest * (1 - pelvis) * head];
+};
+const thigh: Weigh = () => [0, 1], shin: Weigh = () => [1, 1], patella: Weigh = () => [0, 0.5, 1, 0.5];
+/** Cloak around its collar: four bones from top to hem. */
+const CAPE = 4;
+const cape = (length: number): Weigh => (_x, y) => {
+  const at = Math.max(0, Math.min(CAPE - 1, (-y / length) * CAPE - 0.5)), i = Math.min(CAPE - 2, Math.floor(at));
+  return [i, 1 - (at - i), i + 1, at - i];
+};
+/** Distance of a point from the line between two others. */
+function offLine(x: number, y: number, z: number, a: V3, b: V3) {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], t = Math.max(0, Math.min(1, ((x - a[0]) * d[0] + (y - a[1]) * d[1] + (z - a[2]) * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2)));
+  return Math.hypot(x - a[0] - d[0] * t, y - a[1] - d[1] * t, z - a[2] - d[2] * t);
+}
+/** Arm around the shoulders: upper arm, forearm and hand, starting at bone `first`. */
+const arm = (first: number, shoulder: V3, elbow: V3, wrist: V3): Weigh => {
+  const d = new THREE.Vector3(...wrist).sub(new THREE.Vector3(...elbow)).normalize();
+  return (x, y, z) => {
+    const fore = share(-0.7, 0.7, offLine(x, y, z, shoulder, elbow) - offLine(x, y, z, elbow, wrist));
+    const hand = share(-0.35, 0.15, (x - wrist[0]) * d.x + (y - wrist[1]) * d.y + (z - wrist[2]) * d.z) * fore;
+    return [first, 1 - fore, first + 1, fore - hand, first + 2, hand];
+  };
+};
 
 const STEEL: Look = { c: 0x5b5e62, r: 0.36, m: 0.9 }, GUN: Look = { c: 0x1d1f22, r: 0.45, m: 0.7 }, RUBBER: Look = { c: 0x121315, r: 0.72 };
 const BRASS: Look = { c: 0x7d6233, r: 0.42, m: 0.9 }, WRAP: Look = { c: 0x7a6547, r: 0.95 }, WOOD: Look = { c: 0x3a281a, r: 0.75 };
@@ -53,19 +94,22 @@ function harkLeg(k: Kit, armour: Look, trim: Look) {
   const plate = new Clay(armour, 0.213, 0.5).ball([0.22, -1.5, 0], [0.98, 1.75, 1.02], 0.1);
   plate.carve((c) => c.block([-1.05, -1.6, 0], [1.5, 5, 3], 0.1, 0.1).block([0.5, -0.55, 0], [3, 0.09, 3], 0.02, 0.06, [0, 0, -0.25]));
   const stripe = new Clay(trim, 0.2, 0.6).ball([0.36, -1.75, 0], [0.96, 1.15, 0.5], 0.1).carve((c) => c.block([-0.6, -1.7, 0], [2.6, 4, 3], 0.05, 0.05));
-  k.clay(suit.under(plate), plate, stripe);
+  k.on(LEG).clay(suit.under(plate)).on(thigh).clay(plate, stripe);
 }
 function harkShin(k: Kit, armour: Look, trim: Look) {
   const suit = new Clay(RUBBER, 0.25).bone([0, 0, 0], [-0.08, -3.4, 0], 0.68, 0.5);
   const cap = new Clay(trim, 0.188, 0.6).ball([0.32, 0.05, 0], [0.55, 0.72, 0.62], 0.1).carve((c) => c.block([-0.4, 0, 0], [1.2, 3, 3], 0.05, 0.05));
   const greave = new Clay(armour, 0.213, 0.5).bone([-0.02, -1.1, 0], [0, -2.95, 0], 0.84, 0.66, 0.1).bone([0.5, -0.8, 0], [0.48, -2.9, 0], 0.2, 0.2, 0.3);
   greave.carve((c) => c.block([0, -0.42, 0], [3, 0.5, 3], 0.1, 0.1, [0, 0, 0.35]).block([0, -2.3, 0], [3, 0.08, 3], 0.02, 0.06));
-  // Boot: heel, instep, toe cap and a thick tread.
-  const boot = new Clay({ ...RUBBER, r: 0.6 }, 0.2).bone([-0.05, -2.9, 0], [-0.05, -3.8, 0], 0.62, 0.6, 0.25).bone([0.1, -3.75, 0], [1.25, -4, 0], 0.55, 0.42, 0.3);
-  boot.carve((c) => c.block([0, -5.05, 0], [6, 1, 4], 0.02, 0.03));
-  const sole = new Clay(RUBBER, 0.2).block([0.42, -4.36, 0], [2.35, 0.36, 1], 0.16, 0.05);
-  const toe = new Clay(armour, 0.188, 0.7).ball([1.28, -4.05, 0], [0.6, 0.48, 0.62], 0.1).carve((c) => c.block([0.6, -4, 0], [0.9, 2, 2], 0.05, 0.05).block([1, -5, 0], [3, 1.1, 3], 0.05, 0.05));
-  k.clay(suit.under(greave), cap, greave.under(cap), boot.under(greave), sole, toe);
+  k.on(LEG, KNEE).clay(suit.under(greave)).on(patella, KNEE).clay(cap).on(shin, KNEE).clay(greave.under(cap));
+}
+/** Boot around the ankle: heel, instep, toe cap and a thick tread. */
+function harkBoot(k: Kit, armour: Look) {
+  const boot = new Clay({ ...RUBBER, r: 0.6 }, 0.2).bone([-0.05, 0.85, 0], [-0.05, -0.05, 0], 0.62, 0.6, 0.25).bone([0.1, 0, 0], [1.25, -0.25, 0], 0.55, 0.42, 0.3);
+  boot.carve((c) => c.block([0, -1.3, 0], [6, 1, 4], 0.02, 0.03));
+  const sole = new Clay(RUBBER, 0.2).block([0.42, -0.61, 0], [2.35, 0.36, 1], 0.16, 0.05);
+  const toe = new Clay(armour, 0.188, 0.7).ball([1.28, -0.3, 0], [0.6, 0.48, 0.62], 0.1).carve((c) => c.block([0.6, -0.25, 0], [0.9, 2, 2], 0.05, 0.05).block([1, -1.25, 0], [3, 1.1, 3], 0.05, 0.05));
+  k.on(LEG, FOOT).clay(boot, sole, toe);
 }
 
 function harkTorso(k: Kit, cls: ClassId, armour: Look, trim: Look) {
@@ -200,7 +244,7 @@ const ribs = (step: number, depth: number) => (x: number, y: number, z: number) 
 
 function fremenLeg(k: Kit, suit: Look, cloth: Look, robed: boolean) {
   const leg = new Clay(suit, 0.2).bone([0, 0.2, 0], [0.12, -1.9, 0], 0.98, 0.84, 0.3).bone([0.12, -1.9, 0], [0.05, -THIGH, 0], 0.84, 0.62, 0.3).press(ribs(4.2, 0.07));
-  k.clay(leg);
+  k.on(LEG).clay(leg).on(thigh);
   if (robed) k.clay(new Clay(cloth, 0.25).bone([0, 0, 0], [0.1, -3.3, 0], 1.08, 1.12, 0.2).press(drape(0.09, 7)).carve((c) => c.block([0, -4.4, 0], [5, 2.2, 5], 0.05, 0.05)));
   else {
     const strap: Look = { c: 0x1f1610, r: 0.7 };
@@ -208,12 +252,15 @@ function fremenLeg(k: Kit, suit: Look, cloth: Look, robed: boolean) {
   }
 }
 function fremenShin(k: Kit, suit: Look) {
-  const shin = new Clay(suit, 0.2).bone([0, 0, 0], [0, -3.4, 0], 0.62, 0.42, 0.25).ball([-0.2, -1.1, 0], [0.55, 1.1, 0.58], 0.3);
+  const calf = new Clay(suit, 0.2).bone([0, 0, 0], [0, -3.4, 0], 0.62, 0.42, 0.25).ball([-0.2, -1.1, 0], [0.55, 1.1, 0.58], 0.3);
   const knee = new Clay({ c: 0x211a13, r: 0.7 }, 0.163).ball([0.3, 0, 0], [0.42, 0.6, 0.5], 0.1).press((_x, y) => Math.sin(y * 11) * 0.03);
   const wraps = new Clay({ ...WRAP, c: 0x6d5b41 }, 0.163).bone([-0.08, -1.2, 0], [0, -3.3, 0], 0.68, 0.5, 0.1).press((x, y, z) => Math.abs(Math.sin((y + z * 0.25 + noise(x, y, z) * 0.25) * 6.5)) * -0.09 + 0.04);
-  const boot = new Clay({ c: 0x2f2217, r: 0.82 }, 0.175).bone([-0.02, -3.1, 0], [-0.05, -3.95, 0], 0.5, 0.48, 0.188).bone([0.05, -3.95, 0], [1.05, -4.12, 0], 0.46, 0.34, 0.25).press(folds(0.03, 6));
-  boot.carve((c) => c.block([0, -4.98, 0], [6, 1, 4], 0.02, 0.03));
-  k.clay(shin.under(knee, wraps), knee, wraps, boot.under(wraps), new Clay({ c: 0x15110d, r: 0.85 }, 0.175).block([0.38, -4.38, 0], [1.9, 0.3, 0.8], 0.14));
+  k.on(LEG, KNEE).clay(calf.under(knee, wraps), wraps).on(patella, KNEE).clay(knee);
+}
+function fremenBoot(k: Kit) {
+  const boot = new Clay({ c: 0x2f2217, r: 0.82 }, 0.175).bone([-0.02, 0.65, 0], [-0.05, -0.2, 0], 0.5, 0.48, 0.188).bone([0.05, -0.2, 0], [1.05, -0.37, 0], 0.46, 0.34, 0.25).press(folds(0.03, 6));
+  boot.carve((c) => c.block([0, -1.23, 0], [6, 1, 4], 0.02, 0.03));
+  k.on(LEG, FOOT).clay(boot, new Clay({ c: 0x15110d, r: 0.85 }, 0.175).block([0.38, -0.63, 0], [1.9, 0.3, 0.8], 0.14));
 }
 
 function fremenTorso(k: Kit, cls: ClassId, suit: Look, trim: Look) {
@@ -337,7 +384,7 @@ function cloak(k: Kit, cloth: Look, length: number, flare: number, sway: number)
     p.setY(i, p.getY(i) + (0.25 * Math.sin(a * 7) + 0.12 * Math.sin(a * 23)) * down);
   }
   g.computeVertexNormals();
-  k.add(g, { ...cloth, sway }, [0, -length / 2, 0]);
+  k.on(cape(length)).add(g, { ...cloth, sway }, [0, -length / 2, 0]);
 }
 
 // ---- Weapons; the grip lies at the origin and the muzzle points along +x ----
@@ -413,13 +460,24 @@ function hold(cls: ClassId): { grip: V3; left: V3 } {
   }
 }
 
+const along = new THREE.Vector3(), pole = new THREE.Vector3();
 /** Elbow of an arm with the given bone lengths; it points down and outwards. */
-function elbowOf(a: V3, b: V3, side: number, upper = 2.95, lower = 2.75): V3 {
-  const from = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(from), len = Math.min(d.length(), upper + lower - 0.05);
-  d.normalize();
-  const along = (upper * upper - lower * lower + len * len) / (2 * len), out = Math.sqrt(Math.max(0, upper * upper - along * along));
-  const pole = new THREE.Vector3(-0.35, -1, side * 0.55); pole.addScaledVector(d, -pole.dot(d)).normalize();
-  return from.addScaledVector(d, along).addScaledVector(pole, out).toArray();
+function elbow(a: THREE.Vector3, b: THREE.Vector3, side: number, to: THREE.Vector3, upper = 2.95, lower = 2.75) {
+  const len = Math.max(0.5, Math.min(along.copy(b).sub(a).length(), upper + lower - 0.05));
+  along.normalize();
+  const on = (upper * upper - lower * lower + len * len) / (2 * len), out = Math.sqrt(Math.max(0, upper * upper - on * on));
+  pole.set(-0.35, -1, side * 0.55); pole.addScaledVector(along, -pole.dot(along)).normalize();
+  return to.copy(a).addScaledVector(along, on).addScaledVector(pole, out);
+}
+
+interface Limb { side: number; at: V3; shoulder: V3; elbow: V3; wrist: V3 }
+/** Both arms as they hold the weapon at rest, right one first, around the point between the shoulders. */
+function reach(hark: boolean, cls: ClassId): Limb[] {
+  const { grip, left } = hold(cls);
+  return ([[1, [grip[0], grip[1] - 0.55, grip[2]]], [-1, left]] as [number, V3][]).map(([side, at]) => {
+    const shoulder: V3 = [side < 0 ? 0.15 : -0.2, -0.15, side * (hark ? 1.9 : 1.62)], wrist: V3 = [at[0] - 0.75, at[1] - 0.12, at[2] + side * 0.32];
+    return { side, at, shoulder, elbow: elbow(new THREE.Vector3(...shoulder), new THREE.Vector3(...wrist), side, new THREE.Vector3()).toArray(), wrist };
+  });
 }
 
 /** A hand closed around a handle that stands at `at`. */
@@ -433,9 +491,9 @@ function hand(look: Look, at: V3, side: number, wrist: V3) {
 }
 
 function arms(k: Kit, hark: boolean, cls: ClassId, main: Look, trim: Look) {
-  const { grip, left } = hold(cls), robed = cls === "sandwalker" || cls === "sayyadina" || cls === "trapper";
-  for (const [s, at] of [[1, [grip[0], grip[1] - 0.55, grip[2]]], [-1, left]] as [number, V3][]) {
-    const shoulder: V3 = [s < 0 ? 0.15 : -0.2, -0.15, s * (hark ? 1.9 : 1.62)], wrist: V3 = [at[0] - 0.75, at[1] - 0.12, at[2] + s * 0.32], elbow = elbowOf(shoulder, wrist, s);
+  const { left } = hold(cls), robed = cls === "sandwalker" || cls === "sayyadina" || cls === "trapper";
+  for (const { side: s, at, shoulder, elbow, wrist } of reach(hark, cls)) {
+    k.on(arm(s > 0 ? 0 : 3, shoulder, elbow, wrist));
     const mid: V3 = [(elbow[0] + wrist[0]) / 2, (elbow[1] + wrist[1]) / 2, (elbow[2] + wrist[2]) / 2];
     if (hark) {
       const sleeve = new Clay(RUBBER, 0.213).bone(shoulder, elbow, 0.7, 0.52, 0.25).bone(elbow, wrist, 0.52, 0.38, 0.2).press((x, y, z) => Math.sin((x + y + z) * 6) * 0.035);
@@ -448,7 +506,7 @@ function arms(k: Kit, hark: boolean, cls: ClassId, main: Look, trim: Look) {
     }
     k.clay(hand(hark ? { c: 0x141516, r: 0.6 } : { c: 0x33251a, r: 0.8 }, at, s, wrist));
   }
-  if (cls === "fedaykin") { k.limb(GUN, [left[0] - 0.3, left[1] + 0.35, left[2]], [left[0] + 1.3, left[1] + 0.45, left[2]], 0.15, 0.11); k.limb(WOOD, [left[0], left[1] + 0.3, left[2]], [left[0] - 0.15, left[1] - 0.5, left[2]], 0.18); }
+  if (cls === "fedaykin") { k.on(() => [5, 1]).limb(GUN, [left[0] - 0.3, left[1] + 0.35, left[2]], [left[0] + 1.3, left[1] + 0.45, left[2]], 0.15, 0.11); k.limb(WOOD, [left[0], left[1] + 0.3, left[2]], [left[0] - 0.15, left[1] - 0.5, left[2]], 0.18); }
 }
 
 const BARREL: Partial<Record<ClassId, number>> = { trooper: 7.6, engineer: 6.6, recon: 11, incinerator: 7.6, commander: 4.2, sandrider: 4.2, sandwalker: 10, sayyadina: 6.2 };
@@ -459,16 +517,35 @@ export function rehearse(cls: ClassId, faction: Faction) { new Soldier(cls, fact
 export class Soldier {
   readonly root = new THREE.Group();
   private body = new THREE.Group();
-  private torso: THREE.Group;
-  private head: THREE.Group;
-  private legs: { hip: THREE.Group; knee: THREE.Group }[] = [];
+  private torso: THREE.Bone;
+  private chest: THREE.Bone;
+  private head: THREE.Bone;
+  /** Turns the legs into the direction of movement while the upper body aims. */
+  private hips: THREE.Bone;
+  private legs: { hip: THREE.Bone; knee: THREE.Bone; ankle: THREE.Bone; toes: THREE.Bone }[] = [];
+  /** Carries the weapon and turns with the aim; the arms reach for it. */
   private arms: THREE.Group;
+  private limbs: (Limb & { bones: THREE.Bone[] })[] = [];
   private gun: THREE.Group;
-  private cloak: THREE.Group | null = null;
+  private cloak: { bone: THREE.Bone; angle: number; speed: number }[] = [];
+  private skins: THREE.SkinnedMesh[] = [];
   private jets: THREE.Mesh[] = [];
   private shield: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private shade: THREE.Mesh;
-  private walk = Math.random() * 6;
+  /** Steps taken so far. */
+  private beat = Math.random() * 6;
+  private phase = 0;
+  private turn = 0;
+  private stride = 0;
+  private sand = 1;
+  private tilt = 0;
+  private pose = "";
+  /** 0 right after a change of pose, 1 once the figure has settled into it. */
+  private flow = 0;
+  /** 1 while the weapon is raised; runners lower it between shots. */
+  private ready = 1;
+  /** The foot that touched down in this frame, -1 or 1. */
+  planted: -1 | 0 | 1 = 0;
   private faded = false;
   private lean = 0;
   /** 1 right after an attack, fading to 0. */
@@ -476,7 +553,7 @@ export class Soldier {
   /** Smoothed facing. */
   private yaw = 0;
 
-  constructor(readonly cls: ClassId, faction: Faction) {
+  constructor(readonly cls: ClassId, private readonly faction: Faction) {
     const hark = faction === "harkonnen", tint = TRIM[cls] ?? 0x777777;
     const armour: Look = { c: cls === "commander" ? 0x141518 : 0x25282c, r: 0.56, m: 0.5 };
     const trim: Look = hark ? { c: tint, r: 0.55, m: cls === "commander" ? 0.8 : 0.3 } : { c: tint, r: 0.95 };
@@ -485,32 +562,45 @@ export class Soldier {
     this.body.scale.set(wide, tall, wide);
     this.root.add(this.body);
     this.shade = contact(this.root, 7);
+    this.hips = bone(this.body, 0, HIP, 0);
     for (const side of [-1, 1]) {
-      const hip = pivot(this.body, 0, HIP, side * (hark ? 0.98 : 0.9));
-      mesh(hip, `${cls}-thigh`, (k) => (hark ? harkLeg(k, armour, trim) : fremenLeg(k, suit, trim, robed)));
-      const knee = pivot(hip, 0.05, -THIGH, 0);
-      mesh(knee, `${cls}-shin`, (k) => (hark ? harkShin(k, armour, trim) : fremenShin(k, suit)));
-      this.legs.push({ hip, knee });
+      const hip = bone(this.hips, 0, 0, side * (hark ? 0.98 : 0.9)), knee = bone(hip, ...KNEE);
+      const ankle = bone(knee, FOOT[0] - KNEE[0], FOOT[1] - KNEE[1], 0), toes = bone(ankle, TOES[0] - FOOT[0], TOES[1] - FOOT[1], 0);
+      this.legs.push({ hip, knee, ankle, toes });
+      this.skins.push(skin(this.body, `${cls}-leg`, [hip, knee, ankle, toes], [[0, 0, 0], KNEE, FOOT, TOES], (k) => {
+        if (hark) { harkLeg(k, armour, trim); harkShin(k, armour, trim); harkBoot(k, armour); }
+        else { fremenLeg(k, suit, trim, robed); fremenShin(k, suit); fremenBoot(k); }
+      }));
     }
-    this.torso = pivot(this.body, 0, HIP, 0);
-    mesh(this.torso, `${cls}-torso`, (k) => (hark ? harkTorso(k, cls, armour, trim) : fremenTorso(k, cls, suit, trim)));
-    this.head = pivot(this.torso, 0.1, HEAD, 0);
+    this.torso = bone(this.body, 0, HIP, 0);
+    this.chest = bone(this.torso, 0, CHEST, 0);
+    this.head = bone(this.chest, 0.1, HEAD - CHEST, 0);
+    this.skins.push(skin(this.body, `${cls}-torso`, [this.hips, this.torso, this.chest, this.head], [[0, 0, 0], [0, 0, 0], [0, CHEST, 0], [0.1, HEAD, 0]], (k) => {
+      k.on(TRUNK);
+      if (hark) harkTorso(k, cls, armour, trim); else fremenTorso(k, cls, suit, trim);
+    }));
     mesh(this.head, `${cls}-head`, (k) => (hark ? harkHead(k, cls, armour, trim) : fremenHead(k, cls, trim)));
-    this.arms = pivot(this.torso, 0, SHOULDER, 0);
-    mesh(this.arms, `${cls}-arms`, (k) => arms(k, hark, cls, main, trim));
+    this.arms = pivot(this.chest, 0, SHOULDER - CHEST, 0);
+    this.limbs = reach(hark, cls).map((l) => ({ ...l, bones: [l.shoulder, l.elbow, l.wrist].map(([x, y, z]) => bone(this.chest, x, y + SHOULDER - CHEST, z)) }));
+    this.skins.push(skin(this.body, `${cls}-arms`, this.limbs.flatMap((l) => l.bones), this.limbs.flatMap((l) => [l.shoulder, l.elbow, l.wrist]), (k) => arms(k, hark, cls, main, trim)));
     const g = hold(cls).grip;
     this.gun = pivot(this.arms, ...g);
     mesh(this.gun, `${cls}-weapon`, (k) => weapon(k, cls, trim)).scale.setScalar(0.84);
     if (!hark || cls === "commander") {
-      this.cloak = pivot(this.torso, -0.35, 5.5, 0);
       const long = cls === "sayyadina" ? 12 : cls === "saboteur" || cls === "sandrider" ? 7 : 10.4;
       const cloth: Look = cls === "commander" ? { c: 0x3a0f0d, r: 0.92 } : { c: new THREE.Color(tint).lerp(new THREE.Color(0x7d6747), 0.4).getHex(), r: 1 };
-      mesh(this.cloak, `${cls}-cloak`, (k) => cloak(k, cloth, long, cls === "commander" ? 3.1 : 2.7, 0.7));
+      let from: THREE.Object3D = this.chest;
+      for (let i = 0; i < CAPE; i++) {
+        const b = bone(from, i ? 0 : -0.35, i ? -long / CAPE : 5.5 - CHEST, 0);
+        this.cloak.push({ bone: b, angle: 0, speed: 0 });
+        from = b;
+      }
+      this.skins.push(skin(this.body, `${cls}-cloak`, this.cloak.map((c) => c.bone), this.cloak.map((_, i): V3 => [0, (-long / CAPE) * i, 0]), (k) => cloak(k, cloth, long, cls === "commander" ? 3.1 : 2.7, 0.7)));
     }
     if (hark) for (const s of [-1, 1]) {
       const j = new THREE.Mesh(FLAME_SHAPE, FLAME);
-      j.position.set(-2.35, 1.3, s * 1.2); j.scale.setScalar(0.7); j.visible = false;
-      this.torso.add(j);
+      j.position.set(-2.35, 1.3 - CHEST, s * 1.2); j.scale.setScalar(0.7); j.visible = false;
+      this.chest.add(j);
       this.jets.push(j);
     }
     this.shield = new THREE.Mesh(BUBBLE, SHIELD.clone());
@@ -520,7 +610,14 @@ export class Soldier {
     this.root.add(this.shield);
   }
 
-  attack() { this.kick = 1; }
+  attack() {
+    this.kick = 1;
+    if (this.ready > 0.9) { this.ready = 2; return; }
+    // The first shot already leaves from the raised weapon.
+    this.ready = 2;
+    this.arms.rotation.set(0, 0, -this.lean);
+    this.arms.updateWorldMatrix(true, true);
+  }
   /** Where the barrel ends, in world space. */
   muzzle(): THREE.Vector3 { return this.gun.localToWorld(new THREE.Vector3((BARREL[this.cls] ?? 5) * 0.84, 0.34, 0)); }
 
@@ -531,40 +628,7 @@ export class Soldier {
     const diff = Math.atan2(Math.sin(p.aim - this.yaw), Math.cos(p.aim - this.yaw));
     this.yaw += diff * Math.min(1, dt * 18);
     this.body.rotation.y = -this.yaw;
-    this.walk += dt * Math.min(speed, 130) * 0.105;
-    const free = p.air || p.ski || p.riding;
-    const stride = free ? 0 : Math.min(1, speed / 60);
-    const ahead = Math.cos(moveAngle - p.aim), way = ahead < -0.3 ? -1 : 1;
-    this.legs.forEach(({ hip, knee }, i) => {
-      const a = this.walk * way + i * Math.PI;
-      // Skis: both knees bent; in the air the legs trail; on the worm they brace.
-      const h = p.ski ? 1.05 - i * 0.5 : p.riding ? 0.7 - i * 0.9 : p.air ? 0.15 - i * 0.55 : Math.sin(a) * stride * 0.66 + stride * 0.12 + (1 - stride) * (i ? 0.16 : -0.05);
-      const n = p.ski ? -1.35 + i * 0.35 : p.riding ? -0.75 : p.air ? -0.55 - i * 0.35 : -Math.max(0, Math.cos(a)) * stride * 1.15 - 0.06 - (1 - stride) * (i ? 0.16 : 0.02);
-      // At rest the feet stand apart and turn outwards.
-      const apart = (i ? -1 : 1) * (free ? 0.05 : (1 - stride) * 0.1);
-      const k = Math.min(1, dt * (free ? 9 : 22));
-      hip.rotation.z += (h - hip.rotation.z) * k;
-      knee.rotation.z += (n - knee.rotation.z) * k;
-      hip.rotation.x += (apart - hip.rotation.x) * k;
-      hip.rotation.y += (apart * 2.2 - hip.rotation.y) * k;
-    });
-    const breath = Math.sin(time * 1.9 + this.root.id);
-    this.body.position.y = p.ski ? -1.9 : p.riding ? -0.8 : Math.abs(Math.cos(this.walk)) * stride * 0.55 - stride * 0.35 - (1 - stride) * 0.05;
-    const lean = p.ski ? -0.5 : p.air ? -0.22 : -stride * 0.13 * way;
-    this.lean += (lean - this.lean) * Math.min(1, dt * 9);
-    this.torso.rotation.z = this.lean;
-    this.torso.rotation.y = Math.sin(this.walk) * stride * 0.09;
-    this.torso.rotation.x = Math.cos(this.walk) * stride * 0.03;
-    // The head stays level and looks around while its owner waits.
-    this.head.rotation.z = -this.lean * 0.8 + p.pitch * 0.45;
-    this.head.rotation.y = Math.sin(time * 0.6 + this.root.id) * Math.sin(time * 0.23) * 0.22 * (1 - stride);
-    this.torso.scale.y = 1 + breath * 0.006;
-    this.kick *= Math.exp(-11 * dt);
-    const stab = this.cls === "fedaykin";
-    this.arms.rotation.z = p.pitch - this.lean + (stab ? -0.5 : 0.09) * this.kick + breath * 0.012;
-    this.arms.position.x = (stab ? 2.2 : -0.75) * this.kick;
-    if (this.cloak) this.cloak.rotation.z = -Math.min(0.75, speed * 0.0042) * Math.max(0.15, ahead) - (p.air ? 0.3 : 0) + Math.sin(time * 5 + this.walk) * 0.03 - this.lean * 0.6;
-    for (const j of this.jets) { j.visible = p.air; j.scale.set(0.62, 0.9 + Math.sin(time * 50 + j.position.z) * 0.25 + Math.random() * 0.2, 0.62); }
+    this.move(p, dt, time, speed, moveAngle);
     this.shield.visible = p.shield;
     if (p.shield) {
       const u = this.shield.material.uniforms;
@@ -573,6 +637,132 @@ export class Soldier {
       u.uPower.value = p.over ? 1.6 : 1;
     }
     if (p.camo !== this.faded) this.fade(p.camo);
+  }
+
+  private move(p: PlayerView, dt: number, time: number, speed: number, moveAngle: number) {
+    const hark = this.faction === "harkonnen", near = (rate: number) => Math.min(1, dt * rate);
+    const pose = p.riding ? "ride" : p.ski ? "ski" : p.air ? "air" : "walk";
+    if (pose !== this.pose) { this.pose = pose; this.flow = 0; }
+    this.flow = Math.min(1, this.flow + dt * 3.5);
+    this.stride += ((pose === "walk" ? Math.min(1, speed / 45) : 0) - this.stride) * near(12);
+    const stride = this.stride;
+    this.sand += ((isRock(p.x, p.y) ? 0.15 : 1) - this.sand) * near(4);
+
+    // Walking backwards starts well behind the shoulder; up to there the hips turn along.
+    let rel = Math.atan2(Math.sin(moveAngle - this.yaw), Math.cos(moveAngle - this.yaw));
+    const way = Math.abs(rel) > 1.9 ? -1 : 1;
+    if (way < 0) rel -= Math.sign(rel) * Math.PI;
+    this.turn += (Math.max(-1.25, Math.min(1.25, rel)) * stride - this.turn) * near(10);
+    this.hips.rotation.y = -this.turn;
+
+    const g: Gait = hark ? run(speed) : sneak(speed, this.sand);
+    this.beat += dt * g.rate * way * Math.min(1, speed / 25);
+    const step = hark ? this.beat : unsteady(this.beat, this.sand), before = this.phase;
+    this.phase = step;
+    this.planted = pose !== "walk" || stride < 0.5 ? 0 : Math.floor(step) !== Math.floor(before) ? -1 : Math.floor(step + 0.5) !== Math.floor(before + 0.5) ? 1 : 0;
+
+    const wave = Math.sin(step * Math.PI * 2), breath = Math.sin(time * 1.9 + this.root.id);
+    // Lowest while a foot carries the weight, highest between two steps.
+    const hop = -Math.cos((step - g.duty / 2) * Math.PI * 4);
+    // Fremen never quite stand up straight.
+    const rest = hark ? 0.06 : 0.95, restLean = hark ? 0 : 0.16;
+    let drop = rest + (g.drop - rest) * stride - hop * g.bounce * stride, lean = restLean + ((way > 0 ? g.lean : 0.06) - restLean) * stride;
+    if (pose === "ski") { drop = 2.5 + Math.sin(time * 3.1) * 0.12; lean = 0.55; }
+    if (pose === "ride") { drop = 2 + Math.sin(time * 4.3) * 0.2; lean = 0.3; }
+    if (pose === "air") { drop = 0; lean = hark ? 0.24 : 0.1; }
+    const settling = this.flow < 1 ? Math.min(1, dt * 9 + this.flow * this.flow) : 1;
+    this.lean += (-lean - this.lean) * near(9);
+    const low = -this.body.position.y + (drop - -this.body.position.y) * settling;
+    this.body.position.y = -low;
+    // Bending forward moves the hips back, or the figure would fall over.
+    const back = this.lean * 1.9;
+    this.hips.position.x = this.torso.position.x = back;
+
+    // On a slope the feet reach up and down to the ground.
+    const c = Math.cos(moveAngle), s = Math.sin(moveAngle);
+    const rise = pose === "air" || pose === "ride" ? 0 : Math.max(-0.6, Math.min(0.6, (ground(p.x + c * 5, p.y + s * 5) - ground(p.x - c * 5, p.y - s * 5)) / 10)) * way;
+    this.tilt += (rise - this.tilt) * near(12);
+
+    this.legs.forEach(({ hip, knee, ankle, toes }, i) => {
+      const side = i ? 1 : -1;
+      let f: Foot;
+      if (pose === "ski") f = { x: i ? -2.1 : 2.3, y: 0, out: 0.5, pitch: 0, toe: 0 };
+      else if (pose === "ride") f = { x: i ? -2.8 : 2.8, y: 0, out: 0.9, pitch: 0, toe: 0 };
+      else if (pose === "air") f = { x: (i ? -2.6 : -0.4) + Math.sin(time * 2.6 + i * 2) * 0.5, y: (i ? 1.9 : 1) + Math.sin(time * 3.3 + i) * 0.25, out: 0.2, pitch: -0.7, toe: 0 };
+      else {
+        f = foot(g, step + i * 0.5);
+        const still: Foot = hark ? { x: i ? 0.8 : -0.5, y: 0, out: 0.55, pitch: 0, toe: 0 } : { x: i ? 2 : -1.7, y: 0, out: 0.45, pitch: 0, toe: 0 };
+        f = { x: still.x + (f.x - still.x) * stride, y: f.y * stride, out: still.out * (1 - stride) + f.out * stride, pitch: f.pitch * stride, toe: f.toe * stride };
+        // Every third or so step of the sandwalk reaches further.
+        if (!hark) { const far = Math.sin(this.beat * 2.1) * 0.22 * this.sand * stride; f.x *= 1 + far; f.out *= 1 + side * 0.5; }
+      }
+      if (pose !== "air" && pose !== "ride") { f.y += f.x * this.tilt; f.pitch += Math.atan(this.tilt); }
+      f.x -= back * Math.cos(this.turn);
+      const j = bend(f, HIP - low), k = settling, out = -side * Math.atan2(f.out, HIP - low);
+      hip.rotation.z += (j.hip - hip.rotation.z) * k;
+      knee.rotation.z += (j.knee - knee.rotation.z) * k;
+      ankle.rotation.z += (j.ankle - ankle.rotation.z) * k;
+      toes.rotation.z += (f.toe - toes.rotation.z) * k;
+      hip.rotation.x += (out - hip.rotation.x) * k;
+      ankle.rotation.x = -hip.rotation.x * 0.8;
+      // At rest the feet turn outwards; knees of a crouched figure point outwards, too.
+      hip.rotation.y = -side * (hark ? 0.22 * (1 - stride) : 0.26 - 0.1 * stride);
+    });
+
+    // The back bends: one half in the loins, one half below the shoulders.
+    this.torso.rotation.z = this.lean * 0.5;
+    this.chest.rotation.z = this.lean * 0.5;
+    // Shoulders turn against the hips; Fremen sway with their sliding steps.
+    const twist = hark ? 0.15 : 0.1 + 0.12 * this.sand;
+    const yaw = -wave * twist * stride - this.turn * 0.2, roll = Math.cos(step * Math.PI * 2) * stride * (hark ? 0.05 : 0.04 + 0.07 * this.sand);
+    this.torso.rotation.y = yaw * 0.4 - this.turn * 0.25;
+    this.chest.rotation.y = yaw * 0.6 + this.turn * 0.25;
+    this.torso.rotation.x = roll;
+    this.chest.rotation.x = -roll * 0.4;
+    this.torso.scale.y = 1 + breath * 0.006;
+    // The head stays level and looks around while its owner waits.
+    this.head.rotation.z = -this.lean * 0.85 + p.pitch * 0.45;
+    this.head.rotation.x = -roll * 0.5;
+    this.head.rotation.y = -yaw + Math.sin(time * 0.6 + this.root.id) * Math.sin(time * 0.23) * 0.22 * (1 - stride);
+
+    this.kick *= Math.exp(-11 * dt);
+    this.ready = Math.max(0, this.ready - dt);
+    const stab = this.cls === "fedaykin", carry = (1 - Math.min(1, this.ready * 1.6)) * stride;
+    this.arms.rotation.z = p.pitch * (1 - carry * 0.6) - this.lean + (stab ? -0.5 : 0.09) * this.kick + breath * 0.012 - carry * (hark ? 0.3 : 0.38) + hop * 0.05 * stride;
+    this.arms.rotation.y = -yaw * (1 - carry * 0.7) + carry * (hark ? 0.42 : 0.3);
+    this.arms.position.x = (stab ? 2.2 : -0.75) * this.kick;
+    this.arms.position.y = SHOULDER - CHEST + Math.sin((step - g.duty / 2) * Math.PI * 4 - 2.2) * (hark ? 0.16 : 0.07) * stride;
+    const ahead = Math.cos(moveAngle - p.aim);
+    this.grasp();
+    // Cloth hangs down and streams back; every part follows the one above it a little later.
+    const hang = -this.lean * 0.75 - Math.min(0.8, speed * 0.0045) * Math.max(0.15, ahead) - (p.air ? 0.3 : 0) + hop * 0.05 * stride;
+    let above = 0;
+    this.cloak.forEach((c, i) => {
+      const goal = hang * (1 + i * 0.12) + Math.sin(time * 4.6 + step * 6 - i * 0.9) * (0.02 + i * 0.012 + stride * 0.02), t = Math.min(dt, 0.04);
+      c.speed += ((goal - c.angle) * (150 - i * 28) - c.speed * (15 - i * 2)) * t;
+      c.angle += c.speed * t;
+      c.bone.rotation.z = c.angle - above;
+      above = c.angle;
+      if (!i) c.bone.rotation.x = -roll * 0.6 + Math.sin(time * 2.3 + this.root.id) * 0.03;
+    });
+    for (const j of this.jets) { j.visible = p.air; j.scale.set(0.62, 0.9 + Math.sin(time * 50 + j.position.z) * 0.25 + Math.random() * 0.2, 0.62); }
+  }
+
+  /** Arms reach for the weapon wherever it is: shoulder and hand are given, the elbow follows. */
+  private grasp() {
+    this.arms.updateMatrix();
+    for (const { side, shoulder, elbow: rest, wrist, bones } of this.limbs) {
+      const [upper, fore, hand] = bones, lift = SHOULDER - CHEST;
+      hand.position.set(...wrist).applyMatrix4(this.arms.matrix);
+      hand.quaternion.copy(this.arms.quaternion);
+      // The shoulder gives way a little towards the hand.
+      upper.position.set(shoulder[0], shoulder[1] + lift, shoulder[2]).addScaledVector(was.set(wrist[0], wrist[1] + lift, wrist[2]).sub(hand.position), -0.12);
+      elbow(upper.position, hand.position, side, fore.position);
+      was.set(rest[0] - shoulder[0], rest[1] - shoulder[1], rest[2] - shoulder[2]).normalize();
+      upper.quaternion.setFromUnitVectors(was, is.copy(fore.position).sub(upper.position).normalize());
+      was.set(wrist[0] - rest[0], wrist[1] - rest[1], wrist[2] - rest[2]).normalize();
+      fore.quaternion.setFromUnitVectors(was, is.copy(hand.position).sub(fore.position).normalize());
+    }
   }
 
   private fade(on: boolean) {
@@ -584,9 +774,10 @@ export class Soldier {
     });
   }
 
-  dispose() { this.shield.material.dispose(); }
+  dispose() { this.shield.material.dispose(); for (const m of this.skins) m.skeleton.dispose(); }
 }
 
+const was = new THREE.Vector3(), is = new THREE.Vector3();
 const GHOST = new THREE.MeshStandardMaterial({ color: 0xd8a868, transparent: true, opacity: 0.2, roughness: 1 });
 const FLAME_SHAPE = new THREE.ConeGeometry(0.75, 5.5, 12, 1, true).rotateX(Math.PI).translate(0, -2.7, 0);
 const FLAME = new THREE.ShaderMaterial({
