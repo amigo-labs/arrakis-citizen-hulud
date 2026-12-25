@@ -34,7 +34,7 @@ describe("room", () => {
     expect(room.sim.players.find((p) => p.faction === "worm")!.bot).toBe(true);
     expect(extra.last("lobby")!.free.worm).toBe(1);
   });
-  test("a room holds 5 to 14, keeps its size over rounds and storage, and cannot change while someone plays", () => {
+  test("a room holds 5 to 15, keeps its size over rounds and storage, and cannot change while someone plays", () => {
     for (let size = SIZE.min; size <= SIZE.max; size++) {
       let now = 1000;
       const room = new Room(() => now);
@@ -60,7 +60,9 @@ describe("room", () => {
     expect(lineup("harkonnen", 5)).toEqual(["trooper", "engineer"]);
     expect(new Set(lineup("fremen", 12)).size).toBe(6);
     expect(lineup("fremen", 14).length).toBe(7);
-    expect(["4", "15", "x", null, "7", 14].map(validSize)).toEqual([12, 12, 12, 12, 7, 14]);
+    expect(teams(15)).toEqual({ harkonnen: 7, fremen: 7, worm: 1 });
+    expect(lineup("harkonnen", 15).length).toBe(7);
+    expect(["4", "16", "x", null, "7", 15].map(validSize)).toEqual([12, 12, 12, 12, 7, 15]);
   });
   test("a dropped player keeps the seat for a minute and can resume", () => {
     let now = 1000;

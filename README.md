@@ -2,7 +2,7 @@
 
 ![Arrakis: Citizen Hulud](docs/images/logo.jpg)
 
-**One giant sandworm. Five Harkonnen. Six Fremen. One desert.** For 5 to 14 players; bots fill every empty place.
+**One giant sandworm. Five Harkonnen. Six Fremen. One desert.** For 5 to 15 players; bots fill every empty place.
 
 Three sides fight over Arrakis, and none of them plays like the others: armoured soldiers with jetpacks, desert
 warriors who strike from hiding, and a single player who *is* the worm.
@@ -55,7 +55,7 @@ else has won when time runs out.
 A match lasts up to 25 minutes. If your connection drops, a bot holds your place for a minute until you are back.
 
 **With friends:** open **Play with friends**, create a room and send them the link or the five-letter code.
-Choose there how many take part, from 5 (the worm, two Harkonnen, two Fremen) to 14 (the worm, six Harkonnen, seven
+Choose there how many take part, from 5 (the worm, two Harkonnen, two Fremen) to 15 (the worm, seven Harkonnen, seven
 Fremen). The goals adapt to the number, and the menu shows them.
 
 ## Controls

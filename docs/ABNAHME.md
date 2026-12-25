@@ -18,7 +18,7 @@ Start: `bun install && bun run start`, dann http://localhost:3000.
 
 ## 3. Mit Freunden
 - [ ] Privaten Raum erstellen, Link verschicken, zu zweit in verschiedenen Fraktionen spielen.
-- [ ] Beim Erstellen eine kleine Runde wählen (5 bis 14 Teilnehmer). Ist sie auch zu fünft spannend?
+- [ ] Beim Erstellen eine kleine Runde wählen (5 bis 15 Teilnehmer). Ist sie auch zu fünft spannend?
 - [ ] Seite mitten im Spiel neu laden: Man landet wieder auf dem eigenen Platz.
 - [ ] Eine ganze Runde bis zur Chronik spielen. War sie zu lang, zu kurz, zu einseitig?
 

@@ -1,6 +1,6 @@
 /**
  * Fills one room with simulated clients and measures what arrives.
- * Usage: bun scripts/load.ts [http://localhost:3000] [seconds] [players, 5 to 14]
+ * Usage: bun scripts/load.ts [http://localhost:3000] [seconds] [players, 5 to 15]
  */
 import { teams, validSize } from "../src/shared/config.ts";
 
