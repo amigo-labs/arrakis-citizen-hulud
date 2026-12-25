@@ -63,7 +63,7 @@ export class Bots {
 
   step(sim: Sim) {
     for (const p of sim.players) {
-      if (!p.bot) continue;
+      if (!p.bot || (!sim.bots && p.faction !== "worm")) continue;
       if (p.faction === "worm") sim.inputs.set(p.id, this.worm(sim, p));
       // Staggered at 10 Hz: cheap, and gives bots a touch of reaction time.
       else if ((sim.tick + p.id) % 2 === 0) {

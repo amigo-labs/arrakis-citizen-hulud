@@ -47,7 +47,7 @@ export function stepSim(sim: Sim, dt: number) {
   for (const p of sim.players) {
     if (p.faction === "worm") continue;
     if (p.alive) stepInfantry(sim, p, dt);
-    else if (sim.time >= p.respawnAt) sim.spawn(p);
+    else if (!p.out && sim.time >= p.respawnAt) sim.spawn(p);
   }
   stepFlight(sim, dt);
   for (const d of sim.devices) {

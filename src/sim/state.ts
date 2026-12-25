@@ -20,6 +20,8 @@ export interface Player {
   /** Recent positions, newest last, for lag compensation. */
   trace: { tick: number; x: number; y: number; z: number }[];
   hp: number; alive: boolean; respawnAt: number;
+  /** Nobody plays this place, in a match without bots: no body, no respawn. */
+  out: boolean;
   shieldOn: boolean; shield: number;
   fuel: number; air: boolean; ski: boolean;
   /** Next time (sim seconds) each slot may be used. */
@@ -69,7 +71,7 @@ export interface Worm {
 }
 
 /** Matches saved under another version are dropped instead of loaded. */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export class Sim {
   time = 0;
@@ -99,7 +101,7 @@ export class Sim {
   private nextId = 100;
   private seed: number;
 
-  constructor(seed = 1, readonly size = SIZE.standard) {
+  constructor(seed = 1, readonly size = SIZE.standard, readonly bots = true) {
     this.seed = seed >>> 0;
     this.worm = {
       x: W / 2, y: H / 2 + 100, angle: 0, trail: [],
@@ -112,6 +114,8 @@ export class Sim {
     for (const faction of ["harkonnen", "fremen", "worm"] as Faction[]) {
       for (const cls of lineup(faction, size)) this.players.push(this.makePlayer(id++, faction, cls));
     }
+    // The desert is never without its worm.
+    if (!bots) for (const p of this.players) if (p.faction !== "worm") { p.out = true; p.alive = false; p.hp = 0; }
     for (let i = 0; i < 3; i++) {
       const o = this.addUnit("outpost", OUTPOST_SITES[i].x, OUTPOST_SITES[i].y, this.goals.outpostHp);
       o.site = i;
@@ -134,7 +138,7 @@ export class Sim {
       id, name: `${CLASSES[cls].name}`, faction, cls, nextCls: cls, bot: true,
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, aim: 0, pitch: 0,
       dash: false, rooted: false, mount: 0, prevInteract: false, trace: [],
-      hp: 1, alive: true, respawnAt: 0,
+      hp: 1, alive: true, respawnAt: 0, out: false,
       shieldOn: false, shield: 100, fuel: 100, air: false, ski: false, cd: [0, 0, 0],
       shieldOffUntil: 0, camoUntil: 0, overUntil: 0, dashUntil: 0,
       revealedUntil: 0, blindUntil: 0, rootUntil: 0, buffUntil: 0,
@@ -253,7 +257,7 @@ export class Sim {
   }
 
   board(): ScoreRow[] {
-    return this.players.map((p) => ({
+    return this.players.filter((p) => !p.out).map((p) => ({
       id: p.id, name: p.name, faction: p.faction, cls: p.cls, bot: p.bot,
       kills: p.faction === "worm" ? this.worm.soldiers : p.stats.kills,
       deaths: p.stats.deaths,

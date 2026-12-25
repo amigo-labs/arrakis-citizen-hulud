@@ -70,6 +70,22 @@ export function breakShield(sim: Sim, p: Player, seconds: number) {
   p.shieldOffUntil = Math.max(p.shieldOffUntil, sim.time + seconds);
 }
 
+function letGo(sim: Sim, p: Player) {
+  if (p.mount) leaveOrnithopter(sim, p);
+  if (!p.riding) return;
+  p.riding = false;
+  sim.worm.riders = sim.worm.riders.filter((id) => id !== p.id);
+}
+
+/** Takes a player out of a match without bots. Whoever gets the place next waits as long as after a death. */
+export function vacate(sim: Sim, p: Player) {
+  if (p.alive) p.respawnAt = sim.time + MATCH.respawn;
+  letGo(sim, p);
+  p.out = true;
+  p.alive = p.shieldOn = p.air = p.ski = false;
+  p.hp = 0;
+}
+
 export function kill(sim: Sim, p: Player, attacker: Player | null, by?: Value) {
   if (!p.alive) return;
   p.alive = false;
@@ -77,11 +93,7 @@ export function kill(sim: Sim, p: Player, attacker: Player | null, by?: Value) {
   p.stats.deaths++;
   p.respawnAt = sim.time + MATCH.respawn;
   p.shieldOn = p.air = p.ski = false;
-  if (p.mount) leaveOrnithopter(sim, p);
-  if (p.riding) {
-    p.riding = false;
-    sim.worm.riders = sim.worm.riders.filter((id) => id !== p.id);
-  }
+  letGo(sim, p);
   if (attacker && attacker.faction !== p.faction) attacker.stats.kills++;
   sim.feed.push(["{0} ▸ {1}", by ?? (attacker ? who(attacker) : ["The desert"]), who(p)]);
 }

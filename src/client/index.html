@@ -44,6 +44,7 @@
     <details id="friends"><summary>Play with friends</summary>
       <div id="rooms">
         <span><button type="button" id="create">Create a room</button> for <select id="size" aria-label="Players in the private room"></select></span>
+        <label><input id="fill" type="checkbox" checked> Bots play the empty places</label>
         <span><label for="code">or join with a code</label> <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE"> <button type="button" id="enter">Join</button></span>
       </div>
     </details>
@@ -81,7 +82,7 @@
   <button id="again">Ready for the next round</button>
   <div id="rate"></div>
 </section>
-<div id="lost" role="alert" hidden>Connection lost. A bot holds your place. Reconnecting…</div>
+<div id="lost" role="alert" hidden>Connection lost. Your place is kept. Reconnecting…</div>
 <script type="module" src="./main.ts"></script>
 </body>
 </html>

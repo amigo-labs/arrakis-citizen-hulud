@@ -21,7 +21,7 @@ const backend = (env: Env): Backend => {
   return {
     stats: async () => l.stats(),
     has: async (code) => l.has(code),
-    create: async (by, size) => l.create(by, size),
+    create: async (by, size, bots) => l.create(by, size, bots),
     quick: async (faction, by, fresh) => l.quick(faction, by, fresh),
     report: async (r, by) => l.addReport(r, by),
     reports: async () => l.reports(),
@@ -35,10 +35,10 @@ export default {
     if (pathname.startsWith("/api/")) return api(req, backend(env), sender(req.headers.get("cf-connecting-ip") ?? ""), env.ADMIN_KEY);
     const m = /^\/ws\/([A-Z]+)$/.exec(pathname);
     if (!m || !CODE.test(m[1])) return json({ error: "No such room." }, 404);
-    const { size, spent } = await lobby(env).enter(m[1]);
+    const { size, bots, spent } = await lobby(env).enter(m[1]);
     if (!size) return json({ error: "No such room." }, 404);
     if (req.headers.get("upgrade") !== "websocket") return json({ error: "Expected a WebSocket." }, 426);
-    return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(new Request(`https://room/${m[1]}?size=${size}${spent ? "&last" : ""}`, req));
+    return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(new Request(`https://room/${m[1]}?size=${size}${bots ? "" : "&nobots"}${spent ? "&last" : ""}`, req));
   },
 } satisfies ExportedHandler<Env>;
 
@@ -54,7 +54,7 @@ export class RoomObject extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.room.onChange = () => ctx.waitUntil(lobby(env).report(this.code, this.room.free(), this.room.humans));
+    this.room.onChange = () => ctx.waitUntil(lobby(env).report(this.code, this.room.free(), this.room.humans, this.room.filled));
     this.room.onRecord = (m) => ctx.waitUntil(lobby(env).record(m));
     this.room.onSave = (data) => { if (data) ctx.storage.kv.put("match", data); else ctx.storage.kv.delete("match"); };
     this.room.onError = (e) => {
@@ -74,7 +74,7 @@ export class RoomObject extends DurableObject<Env> {
   async fetch(req: Request): Promise<Response> {
     const { pathname, searchParams } = new URL(req.url);
     this.code = pathname.slice(1);
-    this.room.resize(Number(searchParams.get("size")));
+    this.room.resize(Number(searchParams.get("size")), !searchParams.has("nobots"));
     this.room.lastRound = searchParams.has("last");
     const { 0: outside, 1: ws } = new WebSocketPair();
     ws.accept();
@@ -141,11 +141,11 @@ export class LobbyObject extends DurableObject<Env> {
   }
   stats(): Stats { this.asked(); return { ...this.dir.stats, left: this.allowance.left }; }
   has(code: string) { return this.dir.has(code); }
-  enter(code: string) { this.asked(); return { size: this.dir.size(code), spent: this.allowance.spent }; }
-  async create(by: string, size: number): Promise<QuickAnswer> {
+  enter(code: string) { this.asked(); return { size: this.dir.size(code), bots: this.dir.bots(code), spent: this.allowance.spent }; }
+  async create(by: string, size: number, bots: boolean): Promise<QuickAnswer> {
     this.asked();
     if (this.allowance.spent) return { refused: "spent" };
-    const a = this.dir.create(false, by, size);
+    const a = this.dir.create(false, by, size, bots);
     await this.saveRooms();
     return a;
   }
@@ -162,8 +162,8 @@ export class LobbyObject extends DurableObject<Env> {
     if (ok) await this.ctx.storage.put("reports", this.inbox.data);
     return ok;
   }
-  async report(code: string, free: Record<Faction, number>, humans: number) {
-    this.dir.report(code, free, humans);
+  async report(code: string, free: Record<Faction, number>, humans: number, bots: boolean) {
+    this.dir.report(code, free, humans, bots);
     await this.saveRooms();
   }
   async record(m: MatchRecord) {

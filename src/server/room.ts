@@ -2,6 +2,7 @@ import { CLASSES, DT, MATCH, ROSTER, SIZE, type ClassId, type Faction } from "..
 import { CALLS, emptyInput, type CallKind, type ClientMsg, type Input, type MatchRecord, type ServerMsg } from "../shared/protocol.ts";
 import { SAVE_VERSION, Sim, type Player } from "../sim/state.ts";
 import { H, W } from "../shared/map.ts";
+import { vacate } from "../sim/combat.ts";
 import { stepSim } from "../sim/step.ts";
 import { Bots } from "./bots.ts";
 import { snapshotFor } from "./view.ts";
@@ -39,7 +40,8 @@ const CALL_MAX = 4;
 const LOOKING = 1_200_000;
 
 /**
- * One match with 5 to 15 slots. Bots hold every slot until a human takes it over. No runtime-specific APIs in here:
+ * One match with 5 to 15 slots. Bots hold every slot until a human takes it over, unless the
+ * room does without them: then only the worm is never left alone. No runtime-specific APIs in here:
  * the same class runs inside the Bun server and inside a Cloudflare Durable Object.
  */
 export class Room {
@@ -60,14 +62,18 @@ export class Room {
   private queues = new Map<number, Input[]>();
   private restartAt = 0;
 
-  constructor(private now: () => number = Date.now, private size = SIZE.standard) {
-    this.sim = new Sim(this.now(), size);
+  constructor(private now: () => number = Date.now, private size = SIZE.standard, private fill = true) {
+    this.sim = new Sim(this.now(), size, fill);
   }
 
+  /** Whether bots play the empty places. */
+  get filled() { return this.fill; }
+
   /** Only before anyone has a seat; a match keeps its size. */
-  resize(size: number) {
-    if (size === this.size || this.seats.size > 0) return;
+  resize(size: number, fill = true) {
+    if ((size === this.size && fill === this.fill) || this.seats.size > 0) return;
     this.size = size;
+    this.fill = fill;
     this.discard();
   }
 
@@ -78,7 +84,7 @@ export class Room {
     this.onChange();
   }
 
-  /** The connection is gone; the seat stays reserved for a grace period while a bot plays on. */
+  /** The connection is gone; the seat stays reserved for a grace period while a bot plays on or the body stands still. */
   remove(c: Client) {
     this.clients.delete(c);
     const seat = this.seats.get(c.token);
@@ -122,19 +128,20 @@ export class Room {
     if (d.v !== SAVE_VERSION || !d.seats.length || this.now() - d.at > SAVE_MAX_AGE) return false;
     this.sim = Sim.load(d.sim);
     this.size = this.sim.size;
+    this.fill = this.sim.bots;
     this.restartAt = d.restartAt;
-    for (const p of this.sim.players) if (!p.bot) this.toBot(p.id);
     for (const s of d.seats) {
       this.seats.set(s.token, { ...s, client: null, until: this.now() + SEAT_GRACE, activeAt: this.now(), last: "" });
       this.toBot(s.playerId, s.name);
     }
+    for (const p of this.sim.players) if (!p.bot) this.toBot(p.id);
     return true;
   }
 
   /** Forgets a match that could not be restored. */
   discard() {
     this.seats.clear();
-    this.sim = new Sim(this.now(), this.size);
+    this.sim = new Sim(this.now(), this.size, this.fill);
     this.bots = new Bots();
   }
 
@@ -156,9 +163,10 @@ export class Room {
   }
 
   private lobby(): ServerMsg {
-    return { t: "lobby", free: this.free(), humans: this.humans, size: this.size };
+    return { t: "lobby", free: this.free(), humans: this.humans, size: this.size, bots: this.fill };
   }
 
+  /** With a name the seat is still reserved; without one the place is free. */
   private toBot(id: number, name?: string) {
     const p = this.sim.player(id);
     if (!p) return;
@@ -166,6 +174,7 @@ export class Room {
     p.name = name ?? CLASSES[p.cls].name;
     this.sim.inputs.delete(id);
     this.queues.delete(id);
+    if (!this.fill && !name && p.faction !== "worm") vacate(this.sim, p);
   }
 
   private drop(seat: Seat) {
@@ -291,6 +300,11 @@ export class Room {
     p.name = name;
     p.nextCls = CLASSES[cls].faction === p.faction ? cls : ROSTER[p.faction][0];
     this.sim.inputs.set(p.id, emptyInput());
+    if (p.out) {
+      p.out = false;
+      if (this.sim.time >= p.respawnAt) this.sim.spawn(p);
+      return;
+    }
     // A dead body waits for its respawn like everyone else, or leaving would beat the timer.
     if (p.faction === "worm" || !p.alive) return;
     if (p.riding) this.sim.worm.riders = this.sim.worm.riders.filter((id) => id !== p.id);
@@ -301,7 +315,7 @@ export class Room {
 
   private reset() {
     const old = this.sim;
-    this.sim = new Sim(this.now(), this.size);
+    this.sim = new Sim(this.now(), this.size, this.fill);
     this.bots = new Bots();
     this.restartAt = 0;
     this.queues.clear();
@@ -374,7 +388,7 @@ export class Room {
     const classes: MatchRecord["classes"] = {};
     for (const p of sim.players) {
       if (!p.bot) humans[p.faction]++;
-      if (p.faction === "worm") continue;
+      if (p.faction === "worm" || p.out) continue;
       const c = (classes[p.cls] ??= { kills: 0, deaths: 0 });
       c.kills += p.stats.kills;
       c.deaths += p.stats.deaths;

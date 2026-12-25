@@ -180,7 +180,7 @@ export interface GameEnd {
 
 export type ServerMsg =
   | Snapshot
-  | { t: "lobby"; free: Record<Faction, number>; humans: number; size: number }
+  | { t: "lobby"; free: Record<Faction, number>; humans: number; size: number; bots: boolean }
   | { t: "joined"; id: number; faction: Faction; cls: ClassId; token: string; name: string }
   /** The seat is gone: the resume token is too old, its owner was idle for too long,
    *  or another tab took it over. */

@@ -162,7 +162,7 @@ async function openRoom(code: string) {
   history.replaceState(null, "", `#${code}`);
   free = null;
   net.open(code);
-  say(t("Share the link with your friends. Empty places are played by bots."));
+  say(t("Share the link with your friends."));
   drawMenu();
 }
 
@@ -216,7 +216,10 @@ for (let n = SIZE.min; n <= SIZE.max; n++) {
 }
 sizes.value = String(validSize(store.get("size", String(SIZE.standard))));
 sizes.onchange = () => store.set("size", sizes.value);
-$("create").onclick = async () => { const code = (await newRoom(`/api/rooms?size=${sizes.value}`))?.code; if (code) openRoom(code); };
+const fill = $<HTMLInputElement>("fill");
+fill.checked = store.get("bots", "1") !== "0";
+fill.onchange = () => store.set("bots", fill.checked ? "1" : "0");
+$("create").onclick = async () => { const code = (await newRoom(`/api/rooms?size=${sizes.value}${fill.checked ? "" : "&bots=0"}`))?.code; if (code) openRoom(code); };
 $("enter").onclick = () => openRoom($<HTMLInputElement>("code").value);
 $("code").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("enter").click(); } };
 $("copy").onclick = () => navigator.clipboard.writeText(link()).then(() => say(t("Link copied.")), () => say(t("Copy this link: {0}", link())));
@@ -232,7 +235,11 @@ function onStatus(s: "off" | "connecting" | "open" | "lost") {
 function receive(m: ServerMsg) {
   const now = performance.now();
   switch (m.t) {
-    case "lobby": size = m.size; if (!myId && location.hash.length > 1) { free = m.free; drawMenu(); } break;
+    case "lobby": size = m.size; if (!myId && location.hash.length > 1) {
+      if (!free) say(t(m.bots ? "Share the link with your friends. Empty places are played by bots."
+        : "Share the link with your friends. Empty places stay empty here; only the worm plays by itself until someone takes it."));
+      free = m.free; drawMenu();
+    } break;
     case "error": {
       // In a private room the player can pick another side; everywhere else the attempt is over.
       if (!net.code || location.hash.length <= 1) { net.close(); free = null; history.replaceState(null, "", location.pathname); }

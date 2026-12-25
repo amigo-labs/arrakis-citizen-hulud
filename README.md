@@ -52,11 +52,12 @@ else has won when time runs out.
 2. Stay on rock when the worm is near: he cannot follow you there. On sand, everything you do makes noise.
 3. When you die, pick another class with the number keys for your next respawn.
 
-A match lasts up to 25 minutes. If your connection drops, a bot holds your place for a minute until you are back.
+A match lasts up to 25 minutes. If your connection drops, your place is kept for a minute until you are back.
 
 **With friends:** open **Play with friends**, create a room and send them the link or the five-letter code.
 Choose there how many take part, from 5 (the worm, two Harkonnen, two Fremen) to 15 (the worm, seven Harkonnen, seven
-Fremen). The goals adapt to the number, and the menu shows them.
+Fremen). The goals adapt to the number, and the menu shows them. Without bots, empty places stay empty, so choose the
+number that fits your group; only the worm still plays by itself until someone takes it.
 
 ## Controls
 

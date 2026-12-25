@@ -10,7 +10,7 @@ type Soon<T> = T | Promise<T>;
 export interface Backend {
   stats(): Soon<Stats>;
   has(code: string): Soon<boolean>;
-  create(by: string, size: number): Soon<QuickAnswer>;
+  create(by: string, size: number, bots: boolean): Soon<QuickAnswer>;
   quick(faction: Faction, by: string, fresh: boolean): Soon<QuickAnswer>;
   report(r: Report, by: string): Soon<boolean>;
   reports(): Soon<ReportData>;
@@ -50,7 +50,7 @@ export async function api(req: Request, host: Backend, by: string, adminKey?: st
   if (pathname === "/api/stats") return json(await host.stats());
   if (pathname === "/api/quick" || pathname === "/api/rooms" || pathname === "/api/report") {
     if (req.method !== "POST") return json({ error: "Use POST." }, 405);
-    if (pathname === "/api/rooms") return answer(await host.create(by, validSize(searchParams.get("size"))));
+    if (pathname === "/api/rooms") return answer(await host.create(by, validSize(searchParams.get("size")), searchParams.get("bots") !== "0"));
     if (pathname === "/api/quick") {
       const f = searchParams.get("faction") ?? "";
       return answer(await host.quick(Object.hasOwn(ROSTER, f) ? (f as Faction) : "harkonnen", by, searchParams.has("new")));
