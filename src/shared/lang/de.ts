@@ -148,6 +148,7 @@ export const de = {
   "Back to the game": "Zurück ins Spiel",
   "Mouse sensitivity": "Mausempfindlichkeit",
   "Volume": "Lautstärke",
+  "Music": "Musik",
   "Graphics": "Grafik",
   "Language": "Sprache",
   "Automatic": "Automatisch",
