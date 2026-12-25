@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { DISPLAY, uPost } from "./post.ts";
 import { H, W, WALLS, dune, ground, rockDepth } from "../../shared/map.ts";
+import { relief } from "./relief.ts";
 
 const vec4s = (n: number) => Array.from({ length: n }, () => new THREE.Vector4());
 
@@ -49,6 +50,15 @@ sand *= 1.0 + 0.03 * ripple(p) * (1.0 - far);
 // Crests catch the light, slip faces hold warm shade.
 sand *= 0.95 + 0.1 * smoothstep(-2.0, 14.0, vW.y);
 sand = mix(sand, sand * vec3(0.80, 0.70, 0.66), smoothstep(0.985, 0.86, vUp) * 0.55);
+if (uFine > 0.5) {
+  // Sand streams with the wind, close to the ground: it bends around slopes and gathers on the windward crests.
+  vec2 wind = vec2(0.877, 0.480), side = vec2(-0.480, 0.877);
+  float along = dot(p, wind), over = dot(p, side) + vW.y * 1.4 + (noise(p * 0.013) - 0.5) * 60.0;
+  float gust = smoothstep(0.42, 0.8, noise(vec2(along * 0.006 - uTime * 0.22, over * 0.011)));
+  float strand = noise(vec2(along * 0.021 - uTime * 1.5, over * 0.24)) * 0.6 + noise(vec2(along * 0.05 - uTime * 2.7, over * 0.42 + 5.0)) * 0.4;
+  float veil = gust * smoothstep(0.42, 0.78, strand) * (0.35 + 0.65 * smoothstep(2.0, 20.0, vW.y));
+  sand = mix(sand, vec3(0.86, 0.62, 0.37), veil * 0.34 * (1.0 - smoothstep(500.0, 1100.0, distance(cameraPosition, vW))));
+}
 // Layers of uneven thickness, stained from above and broken by upright cracks.
 float lay = vW.y * 0.42 + noise(p * 0.018) * 3.2 + (n2 - 0.5) * 0.5, face = 1.0 - smoothstep(0.72, 0.95, vUp);
 float beds = noise(vec2(lay * 1.1, 3.0)) * 0.6 + noise(vec2(lay * 3.7, 9.0)) * 0.4;
@@ -183,22 +193,77 @@ function grid(x0: number, y0: number, w: number, h: number, step: number, z: (x:
   return g;
 }
 
-export function buildTerrain(): THREE.Group {
-  const group = new THREE.Group();
+/** Cells with steep rock are drawn this many times finer, with ledges and clefts. */
+const FINE = 3, CELL = 8;
+/** Which cells of a tile hold relief; one more around them, so the fine part ends where the relief is zero. */
+function steepCells(x0: number, y0: number, nx: number, ny: number) {
+  const at = new Float32Array((nx * FINE + 2 * FINE + 1) * (ny * FINE + 2 * FINE + 1)), row = nx * FINE + 2 * FINE + 1, d = CELL / FINE;
+  const hit = new Uint8Array((nx + 2) * (ny + 2)), on = new Uint8Array(nx * ny);
+  for (let j = 0; j <= (ny + 2) * FINE; j++) for (let i = 0; i <= (nx + 2) * FINE; i++) {
+    const v = at[j * row + i] = relief(x0 + (i - FINE) * d, y0 + (j - FINE) * d);
+    if (v === 0) continue;
+    for (const a of [Math.floor(i / FINE), Math.ceil(i / FINE) - 1]) for (const b of [Math.floor(j / FINE), Math.ceil(j / FINE) - 1]) if (a >= 0 && b >= 0 && a < nx + 2 && b < ny + 2) hit[b * (nx + 2) + a] = 1;
+  }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) for (let a = 0; a < 9; a++) if (hit[(j + Math.floor(a / 3)) * (nx + 2) + i + (a % 3)]) on[j * nx + i] = 1;
+  return { on, height: (i: number, j: number) => at[(j + FINE) * row + i + FINE] };
+}
+
+/** The steep cells of a tile, with shared corners. */
+function cliffs(x0: number, y0: number, nx: number, ny: number, { on, height }: ReturnType<typeof steepCells>) {
+  const pos: number[] = [], nor: number[] = [], dep: number[] = [], idx: number[] = [], known = new Map<number, number>();
+  const v = new THREE.Vector3(), d = CELL / FINE, row = nx * FINE + 1;
+  const corner = (i: number, j: number) => {
+    const key = j * row + i, old = known.get(key);
+    if (old !== undefined) return old;
+    const x = x0 + i * d, y = y0 + j * d, n = dep.length;
+    // The ground keeps its soft normals; only the relief adds sharp ones.
+    v.set((ground(x - 4, y) - ground(x + 4, y)) / 8 + (height(i - 1, j) - height(i + 1, j)) / (2 * d), 1, (ground(x, y - 4) - ground(x, y + 4)) / 8 + (height(i, j - 1) - height(i, j + 1)) / (2 * d)).normalize();
+    pos.push(x, ground(x, y) + height(i, j), y); nor.push(v.x, v.y, v.z); dep.push(rockDepth(x, y));
+    known.set(key, n);
+    return n;
+  };
+  for (let j = 0; j < ny * FINE; j++) for (let i = 0; i < nx * FINE; i++) {
+    if (!on[Math.floor(j / FINE) * nx + Math.floor(i / FINE)]) continue;
+    const a = corner(i, j), b = corner(i, j + 1), c = corner(i + 1, j), e = corner(i + 1, j + 1);
+    idx.push(a, b, c, c, b, e);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute("rock", new THREE.Float32BufferAttribute(dep, 1));
+  g.setIndex(idx);
+  return g;
+}
+
+/** `carve(false)` goes back to smooth rock for slow machines. */
+export function buildTerrain(): { group: THREE.Group; carve: (on: boolean) => void } {
+  const group = new THREE.Group(), fine: THREE.Mesh[] = [], swap: [THREE.BufferGeometry, THREE.BufferAttribute, THREE.BufferAttribute][] = [];
   const mat = surfaceMaterial();
   // Tiles, so the parts behind the camera are not drawn.
-  const tx = 5, ty = 4;
+  const tx = 5, ty = 4, nx = W / tx / CELL, ny = H / ty / CELL;
   for (let j = 0; j < ty; j++) {
     for (let i = 0; i < tx; i++) {
-      const m = new THREE.Mesh(grid((i * W) / tx, (j * H) / ty, W / tx, H / ty, 8, ground, rockDepth), mat);
-      m.receiveShadow = true;
-      group.add(m);
+      const x = (i * W) / tx, y = (j * H) / ty, cells = steepCells(x, y, nx, ny), flat = grid(x, y, W / tx, H / ty, CELL, ground, rockDepth);
+      const whole = flat.index!, all = whole.array, rest: number[] = [];
+      for (let c = 0; c < nx * ny; c++) if (!cells.on[c]) for (let k = 0; k < 6; k++) rest.push(all[c * 6 + k]);
+      flat.setIndex(rest);
+      swap.push([flat, whole, flat.index!]);
+      for (const g of cells.on.includes(1) ? [flat, cliffs(x, y, nx, ny, cells)] : [flat]) {
+        const m = new THREE.Mesh(g, mat);
+        m.receiveShadow = m.castShadow = true;
+        if (g !== flat) fine.push(m);
+        group.add(m);
+      }
     }
   }
   // Endless desert beyond the basin; sunk under the map itself.
   const outside = (x: number, y: number) => dune(x, y) - (x > 0 && y > 0 && x < W && y < H ? 90 : 0);
   group.add(new THREE.Mesh(grid(-2400, -2400, W + 4800, H + 4800, 40, outside, () => -100), mat));
-  return group;
+  const carve = (on: boolean) => {
+    for (const m of fine) m.visible = on;
+    for (const [g, whole, rest] of swap) g.setIndex(on ? rest : whole);
+  };
+  return { group, carve };
 }
 
 export function buildSky(): THREE.Mesh {
@@ -248,6 +313,38 @@ export function buildSky(): THREE.Mesh {
   sky.renderOrder = -10;
   sky.frustumCulled = false;
   return sky;
+}
+
+/** A wall of blowing sand: as thick as ever in the middle, torn at the edge. */
+export function buildStorm(): THREE.Mesh {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uPost, uTime: U.uTime },
+    vertexShader: `varying vec3 vP, vN, vV;
+      void main() {
+        vP = position; vec4 w = modelMatrix * vec4(position, 1.0);
+        vN = normalize(mat3(transpose(inverse(modelMatrix))) * normal); vV = cameraPosition - w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: `varying vec3 vP, vN, vV; uniform float uTime;
+      ${DISPLAY}
+      float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), f.x), f.y);
+      }
+      void main() {
+        // Noise around the axis from two sides, so there is no seam.
+        float t = uTime * 0.35;
+        vec2 a = vec2(vP.x * 4.0 + vP.z * 3.0 - t, vP.y * 5.0 + vP.x), b = vec2(vP.z * 4.0 - vP.x * 3.0 + t, vP.y * 5.0 - vP.z);
+        float n = noise(a) * 0.4 + noise(b) * 0.3 + noise(a * 2.7 + b) * 0.3;
+        float face = abs(dot(normalize(vN), normalize(vV)));
+        float solid = smoothstep(0.05, 0.7, face + (n - 0.5) * 0.35) * (1.0 - smoothstep(0.55, 1.0, vP.y + (n - 0.5) * 0.5));
+        gl_FragColor = vec4(display(mix(vec3(0.33, 0.17, 0.07), vec3(0.62, 0.37, 0.17), n * 0.8 + vP.y * 0.3)), solid * 0.9);
+        #include <colorspace_fragment>
+      }`,
+  });
+  return new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), mat);
 }
 
 export const SUN = new THREE.Vector3(-0.55, 0.62, -0.42).normalize();

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+import { Light } from "./light.ts";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 
 /** 1 while the scene is drawn into a high-range buffer and finished afterwards. */
@@ -27,13 +28,14 @@ vec3 display(vec3 c) {
   return max(mat3(${inverse([0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777])}) * v, 0.0) * ${(0.6 / EXPOSURE).toFixed(6)} * (1.0 + over);
 }`;
 
-/** Glow around bright things, film tones, a warm grade and a soft vignette. Used at high quality only. */
+/** Shade in corners, light in the dust, glow around bright things, film tones, a warm grade and a soft vignette. Used at high quality only. */
 export class Finish {
   private composer: EffectComposer;
 
-  constructor(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
-    this.composer = new EffectComposer(gl, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+  constructor(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight, sonar: { value: number }) {
+    this.composer = new EffectComposer(gl, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(4, 4) }));
     this.composer.addPass(new RenderPass(scene, camera));
+    this.composer.addPass(new Light(camera, sun, sonar));
     this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), 0.32, 0.55, 1.7));
     const grade = new ShaderPass(new THREE.ShaderMaterial({
       uniforms: { tDiffuse: { value: null } },
