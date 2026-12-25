@@ -109,3 +109,11 @@ select { font: inherit; color: inherit; background: #120b06; border: 1px solid #
 .feedback textarea { font: inherit; color: inherit; background: #120b06; border: 1px solid #ffffff30; padding: 9px 12px; resize: vertical; }
 .feedback div { display: flex; align-items: center; gap: 12px; }
 @media (prefers-reduced-motion: reduce) { #feed div { animation-timing-function: step-end; } }
+
+@media (min-width: 1100px) {
+  /* The chosen figure stands to the right of the menu. */
+  #menu { place-items: center start; padding-left: max(24px, 5vw); background: linear-gradient(90deg, #120b06e0 25%, #120b0600 68%); }
+  #join { width: min(640px, 50vw); gap: 13px; }
+  h1 { font-size: 64px; }
+  #classes button { padding: 8px 10px; font-size: 14px; }
+}

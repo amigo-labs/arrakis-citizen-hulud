@@ -3,7 +3,7 @@
 An asymmetric multiplayer game for 12: five Harkonnen, six Fremen and one giant sandworm fight over the
 same desert. It runs in the browser in 3D. Bots fill every empty place, so it also works alone.
 
-![The worm breaching, a harvester at work, the worm's sonar view and a ride](docs/screenshot.jpg)
+![All classes of the Harkonnen and the Fremen, the breaching worm and the menu](docs/screenshot.jpg)
 
 ## Play
 
