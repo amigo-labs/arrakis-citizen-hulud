@@ -44,15 +44,23 @@ const SURFACE = /* glsl */ `
 vec2 p = vW.xz;
 float n1 = noise(p * 0.02), n2 = noise(p * 0.35), n3 = noise(p * 1.7);
 float far = smoothstep(120.0, 420.0, distance(cameraPosition, vW));
-vec3 sand = mix(vec3(0.62, 0.30, 0.095), vec3(0.80, 0.45, 0.17), n1 * 0.7 + n2 * 0.3) * (0.93 + 0.12 * n3);
-sand *= 1.0 + 0.055 * ripple(p) * (1.0 - far);
+vec3 sand = mix(vec3(0.56, 0.315, 0.135), vec3(0.72, 0.455, 0.225), n1 * 0.7 + n2 * 0.3) * (0.9 + 0.18 * n3);
+sand *= 1.0 + 0.03 * ripple(p) * (1.0 - far);
 // Crests catch the light, slip faces hold warm shade.
 sand *= 0.95 + 0.1 * smoothstep(-2.0, 14.0, vW.y);
 sand = mix(sand, sand * vec3(0.80, 0.70, 0.66), smoothstep(0.985, 0.86, vUp) * 0.55);
-float band = vW.y * 0.23 + noise(p * 0.05) * 2.6;
-vec3 rock = mix(vec3(0.23, 0.088, 0.042), vec3(0.36, 0.165, 0.082), 0.5 + 0.5 * sin(band * 2.4));
-rock = mix(rock, vec3(0.12, 0.052, 0.032), smoothstep(0.55, 0.9, noise(vec2(band * 1.7, 3.0))) * 0.6);
-rock *= 0.78 + 0.44 * noise(p * 0.22) * (0.6 + 0.4 * n3);
+// Layers of uneven thickness, stained from above and broken by upright cracks.
+float lay = vW.y * 0.42 + noise(p * 0.018) * 3.2 + (n2 - 0.5) * 0.5, face = 1.0 - smoothstep(0.72, 0.95, vUp);
+float beds = noise(vec2(lay * 1.1, 3.0)) * 0.6 + noise(vec2(lay * 3.7, 9.0)) * 0.4;
+// On gentle slopes the layers would smear into streaks.
+beds = mix(0.25 + 0.5 * noise(p * 0.09), beds, 0.2 + 0.8 * face);
+float grit = noise(p * 0.22) * 0.6 + noise(mix(p * 0.8, vec2(p.x + p.y, vW.y * 2.2) * 0.9, face)) * 0.4;
+vec3 rock = mix(vec3(0.155, 0.072, 0.043), vec3(0.37, 0.205, 0.120), smoothstep(0.22, 0.78, beds) * 0.75 + grit * 0.25);
+rock = mix(rock, vec3(0.44, 0.285, 0.175), smoothstep(0.72, 0.8, beds) * 0.45);
+rock *= 1.0 - 0.28 * face * smoothstep(0.55, 0.85, noise(vec2((p.x - p.y) * 0.3, (p.x + p.y) * 0.3) + vec2(0.0, vW.y * 0.05)));
+rock *= 0.66 + 0.62 * grit * (0.7 + 0.3 * n3);
+// Sand lies on every ledge.
+rock = mix(rock, sand * 0.85, smoothstep(0.86, 0.985, vUp) * smoothstep(0.35, 0.7, n2 * 0.5 + n1 * 0.5) * 0.65);
 float k = smoothstep(4.0, 15.0, vRock + (noise(p * 0.12) - 0.5) * 16.0);
 // Wind keeps blowing sand onto the flat tops.
 k *= 1.0 - 0.5 * smoothstep(0.62, 0.8, noise(p * 0.028 + 7.0)) * smoothstep(0.93, 0.99, vUp);
@@ -62,7 +70,7 @@ for (int i = 0; i < 8; i++) {
   if (f.z <= 0.0) continue;
   float d = distance(p, f.xy) / f.z + (noise(p * 0.06) - 0.5) * 0.5;
   float s = (1.0 - smoothstep(0.55, 1.0, d)) * (0.35 + 0.65 * f.w);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.085, 0.012) * (0.75 + 0.6 * n3), s * (1.0 - k));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.105, 0.030) * (0.7 + 0.7 * n3), s * (1.0 - k));
 }
 `;
 
@@ -70,9 +78,11 @@ for (int i = 0; i < 8; i++) {
 const RELIEF = /* glsl */ `#include <normal_fragment_maps>
 if (uFine > 0.5 && far < 1.0) {
   float r0 = ripple(p), c0 = noise(p * 0.45) + noise(vec2(p.x + p.y, vW.y * 1.6) * 0.8);
+  // Ledges between the layers throw a line of shade.
+  float ledge = noise(vec2((vW.y + 0.35) * 0.42 * 3.7 + noise(p * 0.018) * 11.84, 9.0)) - noise(vec2(vW.y * 0.42 * 3.7 + noise(p * 0.018) * 11.84, 9.0));
   vec2 bump = vec2(ripple(p + vec2(0.3, 0.0)) - r0, ripple(p + vec2(0.0, 0.3)) - r0) * 0.42 * smoothstep(0.75, 0.95, vUp) * (1.0 - k);
-  bump += vec2(noise((p + vec2(0.4, 0.0)) * 0.45) + noise(vec2(p.x + 0.4 + p.y, vW.y * 1.6) * 0.8) - c0, noise((p + vec2(0.0, 0.4)) * 0.45) - noise(p * 0.45)) * 1.5 * k;
-  normal = normalize(normal - (viewMatrix * vec4(bump.x, 0.0, bump.y, 0.0)).xyz * (1.0 - far));
+  bump += vec2(noise((p + vec2(0.4, 0.0)) * 0.45) + noise(vec2(p.x + 0.4 + p.y, vW.y * 1.6) * 0.8) - c0, noise((p + vec2(0.0, 0.4)) * 0.45) - noise(p * 0.45)) * 1.9 * k;
+  normal = normalize(normal - (viewMatrix * vec4(bump.x, ledge * 1.6 * k * face, bump.y, 0.0)).xyz * (1.0 - far));
 }
 `;
 
@@ -216,8 +226,8 @@ export function buildSky(): THREE.Mesh {
       void main() {
         vec3 v = normalize(d);
         float h = max(v.y, 0.0);
-        vec3 c = mix(vec3(0.90, 0.62, 0.36), vec3(0.30, 0.42, 0.60), smoothstep(0.0, 0.55, h));
-        c = mix(c, vec3(0.95, 0.70, 0.42), exp(-h * 9.0));
+        vec3 c = mix(vec3(0.86, 0.67, 0.47), vec3(0.30, 0.41, 0.56), smoothstep(0.0, 0.55, h));
+        c = mix(c, vec3(0.90, 0.72, 0.52), exp(-h * 9.0));
         float s = max(dot(v, uSun), 0.0);
         c += vec3(1.0, 0.72, 0.4) * (pow(s, 900.0) * 6.0 + pow(s, 22.0) * 0.35);
         c = moon(c, v, normalize(vec3(0.80, 0.30, 0.52)), 0.052);
@@ -227,7 +237,7 @@ export function buildSky(): THREE.Mesh {
         vec2 q = v.xz / (h + 0.16) * vec2(0.9, 2.6) + vec2(uTime * 0.006, 0.0);
         q += noise(q * 0.7) * 1.3;
         float veil = noise(q) * 0.5 + noise(q * 2.3) * 0.3 + noise(q * 5.1) * 0.2;
-        c = mix(c, vec3(1.0, 0.80, 0.60), smoothstep(0.46, 0.85, veil) * smoothstep(0.02, 0.16, h) * 0.5);
+        c = mix(c, vec3(0.94, 0.80, 0.66), smoothstep(0.46, 0.9, veil) * smoothstep(0.02, 0.16, h) * 0.5);
         }
         c = mix(c, vec3(0.62, 0.38, 0.19), uDust);
         gl_FragColor = vec4(display(mix(c, vec3(0.004, 0.003, 0.001), uSonar)), 1.0);

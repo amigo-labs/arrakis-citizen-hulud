@@ -7,8 +7,8 @@ import { U } from "./terrain.ts";
 const X = Math.PI / 2;
 const STEEL: Look = { c: 0x4a4e56, r: 0.55, m: 0.5, panel: 14 }, PALE: Look = { c: 0x6f757f, r: 0.5, m: 0.5, panel: 10 }, DARK: Look = { c: 0x222428, r: 0.6, m: 0.5 };
 const WINDOW: Look = { c: 0xff6408, glow: 0.8 }, RED: Look = { c: 0xff1204, glow: 0.9 }, BANNER: Look = { c: 0x6a1a16, r: 1, sway: 3 }, HAZARD: Look = { c: 0xb97714, r: 0.6 };
-const WRECK: Look = { c: 0x5c5a55, r: 0.75, m: 0.45, panel: 11 }, RUST: Look = { c: 0x6e3a1e, r: 0.9, m: 0.3 };
-const STONE: Look = { c: 0x9a5c38, r: 0.95 }, GLOBE: Look = { c: 0xffa548, glow: 1.3 };
+const WRECK: Look = { c: 0x5c5a55, r: 0.75, m: 0.45, panel: 11 }, RUST: Look = { c: 0x5e3a26, r: 0.87, m: 0.3 };
+const STONE: Look = { c: 0x8a6249, r: 0.87 }, GLOBE: Look = { c: 0xffa548, glow: 1.3 };
 
 /** Wall material with a pattern from world coordinates: carved strata or riveted plates. */
 function masonry(color: number, metal: number, pattern: string): THREE.Material {
@@ -47,9 +47,13 @@ const STRATA = `
   float layer = noise(vec2(bed * 0.42, 1.0)) * 0.6 + noise(vec2(bed * 1.6, 5.0)) * 0.4;
   float grain = noise(vec2(along * 0.5, vW.y * 0.9)) * 0.6 + noise(vec2(along * 1.9, vW.y * 2.4)) * 0.4;
   float crack = smoothstep(0.62, 0.85, noise(vec2(along * 0.33, vW.y * 0.035)));
-  diffuseColor.rgb *= (0.55 + 0.75 * layer) * (0.75 + 0.45 * grain) * (1.0 - 0.5 * crack);
+  // Hewn blocks in uneven courses, their joints worn wide by the wind.
+  float course = floor(vW.y / 8.5), shift = hash(vec2(course, 4.0)) * 19.0;
+  vec2 block = vec2((along + shift) / 19.0, vW.y / 8.5), gap = min(fract(block), 1.0 - fract(block)) * vec2(19.0, 8.5);
+  float joint = smoothstep(0.1, 0.9, min(gap.x, gap.y) + (grain - 0.5) * 0.9);
+  diffuseColor.rgb *= (0.78 + 0.3 * layer) * (0.62 + 0.72 * grain) * (1.0 - 0.18 * crack) * (0.8 + 0.4 * hash(floor(block) + 3.0)) * mix(0.4, 1.0, joint);
   // Blown sand covers the crests and piles up at the foot.
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.33, 0.13), max(smoothstep(0.485, 0.5, vTop), smoothstep(-0.2, -0.4, vTop) * 0.7) * 0.75);`;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.60, 0.38, 0.19), max(smoothstep(0.485, 0.5, vTop), smoothstep(-0.2, -0.4, vTop) * 0.7) * 0.75);`;
 
 /** Watchtower over a corner of the fortress. */
 function tower(k: Kit) {
@@ -74,7 +78,7 @@ export function buildLandmarks(): THREE.Group {
     group.add(m);
     return m;
   };
-  const steel = masonry(0x565b64, 0.45, PLATES), cave = masonry(0xb4683c, 0, STRATA);
+  const steel = masonry(0x565b64, 0.45, PLATES), cave = masonry(0x8f735a, 0, STRATA);
   for (const fortress of [false, true]) {
     const list = WALLS.filter((w) => w.fortress === fortress), body = walls(fortress ? steel : cave, list.length);
     const cap = fortress ? walls(new THREE.MeshStandardMaterial({ color: 0x2a2c31, roughness: 0.6, metalness: 0.5 }), list.length) : null;

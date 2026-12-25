@@ -58,7 +58,7 @@ export function buildLitter(): THREE.Group {
     m.computeBoundingSphere();
     group.add(m);
   };
-  for (const t of tiles.values()) { place(stone, stoneSkin, t.stones, 0x8a4a2c, 0xb87a4c); place(tuft, grass, t.tufts, 0x8f7a42, 0xb59a58); }
+  for (const t of tiles.values()) { place(stone, stoneSkin, t.stones, 0x6b4a35, 0x9a7657); place(tuft, grass, t.tufts, 0x8f7a42, 0xb59a58); }
   return group;
 }
 

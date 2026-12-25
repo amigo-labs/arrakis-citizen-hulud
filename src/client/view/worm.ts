@@ -26,7 +26,7 @@ function leap(w: WormView): number {
 
 /** The head is modelled ten units wide and scaled to the radius of the worm. */
 const SCALE = 10, LIP = 9.4;
-const HIDE: Look = { c: 0x7d4d2c, r: 0.95 }, GUM: Look = { c: 0x5a1c14, r: 0.35 }, DEEP: Look = { c: 0x240806, r: 0.5 }, TOOTH: Look = { c: 0xe9dcb8, r: 0.3 };
+const HIDE: Look = { c: 0x6a4e39, r: 0.87 }, GUM: Look = { c: 0x5a1c14, r: 0.35 }, DEEP: Look = { c: 0x240806, r: 0.5 }, TOOTH: Look = { c: 0xcdbf9c, r: 0.3 };
 
 /** Funnel lined with rings of crystal teeth. */
 function throat(k: Kit) {
@@ -75,7 +75,7 @@ function petal(k: Kit) {
 
 /** Weathered hide: plates split across the body, cracks along it, sand running off the back. */
 function hide(): THREE.Material {
-  const mat = new THREE.MeshStandardMaterial({ color: 0x8f5a34, roughness: 0.92, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ color: 0x7c5a42, roughness: 0.92, side: THREE.DoubleSide });
   mat.customProgramCacheKey = () => "hide";
   mat.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader
@@ -100,7 +100,7 @@ function hide(): THREE.Material {
         float angle = atan(vK.z, vK.y) * 2.2282 + h3(vec3(id, 3.0, 5.0)) * 0.8;
         float split = smoothstep(0.0, 0.07, abs(fract(angle) - 0.5 + (fine - 0.5) * 0.12));
         diffuseColor.rgb *= (0.62 + 0.5 * big) * (0.78 + 0.4 * fine) * (0.84 + 0.28 * run) * mix(0.28, 1.0, fold) * mix(0.55, 1.0, split) * (1.0 + 0.28 * edge);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.40, 0.16), smoothstep(0.45, 1.0, vUp) * smoothstep(0.4, 0.7, big * 0.6 + fine * 0.4) * 0.5);`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.42, 0.23), smoothstep(0.45, 1.0, vUp) * smoothstep(0.4, 0.7, big * 0.6 + fine * 0.4) * 0.5);`);
   };
   return mat;
 }

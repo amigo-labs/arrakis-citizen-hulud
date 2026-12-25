@@ -4,18 +4,18 @@ import { COLS, H, ROWS, W, clamp, ground, rockDepth, traceWorld, type Vec3 } fro
 import type { Fx, PlayerView, Snapshot, WormView } from "../../shared/protocol.ts";
 import { Machine, buildDevice } from "./models.ts";
 import { Particles, type Spray } from "./particles.ts";
-import { Soldier } from "./soldier.ts";
+import { Soldier, rehearse } from "./soldier.ts";
 import { buildLandmarks } from "./landmarks.ts";
 import { Prints, buildLitter } from "./litter.ts";
 import { EXPOSURE, Finish, uPost } from "./post.ts";
-import { coarsen } from "./kit.ts";
+import { coarsen, work } from "./kit.ts";
 import { SUN, U, buildSky, buildTerrain } from "./terrain.ts";
 import { WormMesh } from "./worm.ts";
 
 const FX_LIFE: Partial<Record<Fx["k"], number>> = {
   telegraph: 0.5, breach: 0.9, emp: 0.5, scan: 0.9, thump: 0.8, heal: 0.5, blow: 1.5, surge: 0.8,
 };
-const COLOR = { sand: 0xd9a266, smoke: 0x4a3a30, fire: 0xffa040, spice: 0xd2581e, blood: 0x6a1408, acid: 0xa9c94a, spark: 0xbfe6ff };
+const COLOR = { sand: 0xd2ab7c, smoke: 0x4a3a30, fire: 0xffa040, spice: 0xb8582a, blood: 0x6a1408, acid: 0xa9c94a, spark: 0xbfe6ff };
 
 /** Looking direction and mode; main.ts turns mouse movement into yaw and pitch. */
 export interface View { yaw: number; pitch: number }
@@ -29,7 +29,7 @@ export class Scene {
   private sun = new THREE.DirectionalLight(0xffe0b0, 3.1);
   private ambient = new THREE.HemisphereLight(0xc8d4e8, 0xc98a55, 2.3);
   private blast = new THREE.PointLight(0xffa040, 0, 420, 1.3);
-  private fog = new THREE.Fog(0xe0a468, 700, 3400);
+  private fog = new THREE.Fog(0xdcae80, 700, 3400);
   private soldiers = new Map<number, Soldier>();
   private machines = new Map<number, Machine>();
   private devices = new Map<number, THREE.Group>();
@@ -54,6 +54,7 @@ export class Scene {
   private finish: Finish | null = null;
   /** The figure beside the menu. */
   private model: Soldier | null = null;
+  private rehearsal = (Object.keys(CLASSES) as ClassId[]).filter((c) => CLASSES[c].faction !== "worm");
   level = 2;
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -261,6 +262,7 @@ export class Scene {
   }
 
   private people(s: Snapshot, now: number, dt: number, dark: boolean) {
+    work(Math.min(12, 2 + dt * 150));
     const seen = new Set<number>();
     for (const p of s.players) {
       if (p.mounted) continue;
@@ -278,7 +280,7 @@ export class Scene {
       old.x = p.x; old.y = p.y;
       this.speeds.set(p.id, old);
       m.update(p, dt, now, old.v, old.a);
-      coarsen(m.root, this.camera.position.distanceTo(m.root.position) > (this.level ? 260 : 110));
+      coarsen(m.root, this.camera.position.distanceTo(m.root.position) > (this.level === 2 ? 190 : this.level ? 130 : 70));
       this.steps(p, now);
       m.root.visible = !dark;
       if (p.ski && old.v > 40 && Math.random() < dt * 40) this.particles.spray(p.x, p.y, p.z, { n: 2, speed: 14, up: 22, life: 0.8, size: 5, color: COLOR.sand, gravity: 30, grow: 8, alpha: 0.6 });
@@ -449,7 +451,7 @@ export class Scene {
     const k = Math.min(1, dt * 2.5), far = inside ? 110 : 3400, close = inside ? 5 : 700;
     this.fog.near += (close - this.fog.near) * k;
     this.fog.far += (far - this.fog.far) * k;
-    this.fog.color.setHex(inside ? 0xb07a45 : 0xe0a468).multiplyScalar(1 - sonar * 0.99);
+    this.fog.color.setHex(inside ? 0xb07a45 : 0xdcae80).multiplyScalar(1 - sonar * 0.99);
     ((this.sky.material as THREE.ShaderMaterial).uniforms.uDust.value) = clamp(1 - (this.fog.far - 110) / 1500, 0, 1);
     if (!s.you.alive || sonar > 0 || this.level === 0) return;
     // A little drifting sand, always.
@@ -547,8 +549,10 @@ export class Scene {
     this.storm.visible = false;
     this.tracers.count = this.shots.count = this.blips.count = 0;
     this.sun.intensity = 3.1; this.ambient.intensity = 2.3; this.scene.environmentIntensity = 0.55;
-    this.fog.color.setHex(0xe0a468); this.fog.near = 700; this.fog.far = 3400;
+    this.fog.color.setHex(0xdcae80); this.fog.near = 700; this.fog.far = 3400;
     for (const v of U.uEmitters.value) v.z = 0;
+    // While the menu is open there is time to finish the models of all classes, one after the other.
+    if (!work(Math.min(20, 6 + dt * 150)) && this.rehearsal.length) { const c = this.rehearsal.pop()!; rehearse(c, CLASSES[c].faction); }
     if (wide) this.pose(now, dt, cls);
     else this.fly(now);
     if (this.model && (!wide || cls === "worm")) { this.scene.remove(this.model.root); this.model.dispose(); this.model = null; }
