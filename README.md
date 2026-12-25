@@ -1,93 +1,121 @@
 # Arrakis: Citizen Hulud
 
-An asymmetric multiplayer game for 12: five Harkonnen, six Fremen and one giant sandworm fight over the
-same desert. It runs in the browser in 3D. Bots fill every empty place, so it also works alone.
+![Shai-Hulud bursts out of the sand next to a Harkonnen outpost](docs/images/worm-breach.jpg)
 
-![All classes of the Harkonnen and the Fremen, the breaching worm and the menu](docs/screenshot.jpg)
+**One giant sandworm. Five Harkonnen. Six Fremen. One desert.**
 
-## Play
+Three sides fight over Arrakis, and none of them plays like the others: armoured soldiers with jetpacks, desert
+warriors who strike from hiding, and a single player who *is* the worm.
 
-Needs [Bun](https://bun.sh) and a desktop browser with WebGL 2.
+### [▶ Play now in your browser](https://arrakis.amigo-labs.dev)
 
-```sh
-bun install
-bun run start
-```
+Free, without an account. You need a computer with a keyboard and a mouse. Bots fill every empty place, so you can
+start alone at any time.
 
-Open http://localhost:3000. **Play now** joins the fullest public match or starts one. If your side is taken where people
-already play, you can join them on another one; **Create a private room**
-gives you a five-letter code and a link for friends. Others on the same network use the LAN address printed in
-the terminal. A match lasts up to 25 minutes.
+## Choose your side
+
+### House Harkonnen: firepower
+
+![The five Harkonnen classes](docs/images/harkonnen.jpg)
+
+Jetpacks, shields, flamethrowers and an ornithopter gunship. Guard the harvesters
+until they have lifted 10,000 spice, or storm the Sietch and blow it up. But careful: a shield on open sand calls the
+worm.
+
+### The Fremen: cunning
+
+![The six Fremen classes](docs/images/fremen.jpg)
+
+Glide silently down the dunes, set traps, lure the worm with thumpers. Destroy all three
+Harkonnen outposts, or climb onto Shai-Hulud with two Sandriders and steer him right into the enemy fortress.
+
+### Shai-Hulud: hunger
+
+| What you see as the worm | What the others see |
+| :-: | :-: |
+| ![The desert as the worm feels it: rings of vibration, rock in red](docs/images/worm-senses.jpg) | ![The open mouth of the worm above the dunes](docs/images/worm-mouth.jpg) |
+
+You are blind, but you feel every step in the sand. Hunt what makes noise, burst out of the
+ground and grow with every meal. You win with 15 soldiers, 4 harvesters and 2 ornithopters in your belly, or if nobody
+else has won when time runs out.
+
+## What awaits you
+
+| | |
+| :-: | :-: |
+| ![A Harkonnen soldier guards a harvester on a spice field](docs/images/harvester.jpg)<br>Guard the harvesters | ![An ornithopter in front of the Harkonnen fortress](docs/images/ornithopter.jpg)<br>Fly the ornithopter |
+| ![Harkonnen and Fremen fight in the open desert](docs/images/battle.jpg)<br>Fight in the open desert | ![The round stone labyrinth of the Sietch](docs/images/sietch.jpg)<br>Find a way through the Sietch |
+
+## Your first match
+
+1. Enter a name, pick a side and press **Play now**. Short lessons explain the controls while you play.
+2. Stay on rock when the worm is near: he cannot follow you there. On sand, everything you do makes noise.
+3. When you die, pick another class with the number keys for your next respawn.
+
+A match lasts up to 25 minutes. If your connection drops, a bot holds your place for a minute until you are back.
+
+**With friends:** press **Create a private room** and send them the link or the five-letter code.
+
+## Controls
 
 | | Harkonnen | Fremen | Shai-Hulud |
 | :-- | :-- | :-- | :-- |
-| **Win by** | lifting 10,000 spice, or blowing up the Sietch | destroying 3 outposts, or riding the worm into the fortress | devouring 15 soldiers, 4 harvesters and 2 ornithopters, or outlasting the clock |
-| **Move** | WASD, Shift sprint, Space jetpack | WASD, Shift sand-ski | mouse or A/D, S slow, Space dive |
-| **Left / right mouse** | weapons | weapons | breach / dune surge |
-| **F** | class ability | class ability | sand vortex (stage 3) |
-| **Special** | Q shield, E carryall, ornithopter or atomic charge | E defuse, G smoke or satchel, A/D balance on the worm | |
+| **Move** | WASD, Shift to sprint | WASD, Shift to ski on sand | mouse or A/D, S to slow down |
+| **Space** | jetpack | | dive |
+| **Left mouse button** | first weapon | first weapon | burst out of the sand |
+| **Right mouse button** | second weapon | second weapon | wave of sand |
+| **F** | class ability | class ability | sand vortex, once fully grown |
+| **E** | call the carryall, board the ornithopter, arm the atomic charge | defuse the charge | |
+| **More** | Q shield | G smoke or satchel, A/D to keep your balance on the worm | A/D to shake off riders |
 
-In the ornithopter, Space climbs, Shift descends, the mouse buttons fire and E bails out. Number keys pick the
-class for your next respawn. C, V, X and B call your team: look here, danger, help me, on my way. Tab shows the scoreboard, Esc the settings, M mutes. Short lessons guide the first
-match of each faction.
+- **Ornithopter:** Space climbs, Shift descends, the mouse buttons fire, E bails out.
+- **Call your team:** C look here, V danger, X help me, B on my way.
+- **Everything else:** Tab scoreboard, Esc settings, M mute, H hide the lessons.
 
-Whoever drops out can come back within a minute; a bot plays on meanwhile. After five idle minutes the place is
-given to a bot.
+## Classes
 
-## Desktop client
-
-`desktop/` holds a small Electron program for Windows, macOS and Linux: its own window, full screen with F11, no browser
-shortcuts in the way and the fast graphics chip on laptops. It loads the game from the server it plays on, so it never
-has to be updated together with the server. It starts on the public server; F10 picks another one, for example a
-Docker server on your network, and `--server=192.168.0.5:3000` does the same from the command line.
-
-```sh
-cd desktop
-npm install
-npm start          # run it
-npm run pack       # build the program for this system into desktop/dist
-```
-
-The *Desktop* workflow on GitHub builds all three systems and attaches the files to its run; pushing a tag like `v0.2.0`
-publishes them as a release. The programs are not signed, so Windows and macOS warn at the first start.
-
-## Host it
-
-**Cloudflare Workers.** `wrangler.jsonc` is ready: every room is a Durable Object, and a small lobby object knows
-the rooms and keeps the statistics. With the repository connected in the Cloudflare dashboard, a push to `main`
-deploys; other branches become previews. By hand: `bunx wrangler login`, then `bun run deploy:cf`. Test locally
-with `bun run dev:cf`. Running matches are saved every five seconds and go on after a deployment.
-
-**Docker.** `docker build -t arrakis . && docker run -p 3000:3000 -v arrakis:/data arrakis`. Put a reverse proxy
-with TLS and WebSocket support in front of it for the internet.
-
-| Variable (Bun and Docker) | Default | Meaning |
+| Harkonnen | Good at | Ability |
 | :-- | :-- | :-- |
-| `PORT` | `3000` | |
-| `MAX_ROOMS` | `20` | rooms at the same time |
-| `DATA_DIR` | `data` | finished matches and beta reports without names, and running matches while the server restarts |
-| `ADMIN_KEY` | | opens the beta reports, see below |
-| `TRUST_PROXY` | | `1` behind a reverse proxy that sets `X-Forwarded-For`; needed for limits per person |
+| **Shock Trooper** | open fights, grenades | boost through the air |
+| **Harvester Engineer** | keeping harvesters running | call a harvester or a turret |
+| **Sardaukar Recon** | shots from far away | scanner that reveals Fremen and the worm |
+| **Incinerator** | close range, fire and flashbangs | indestructible for 6 seconds, and very loud |
+| **Commander** | leading the team, marking targets | ornithopter and faster carryalls |
 
-## Beta reports
+| Fremen | Good at | Ability |
+| :-- | :-- | :-- |
+| **Fedaykin Warrior** | the knife, best from behind | burst of speed |
+| **Sandrider** | riding the worm | hooks to climb onto him |
+| **Saboteur** | mines, explosives, smoke | thumper that lures the worm |
+| **Sandwalker** | sniping, scouting | nearly invisible while standing still |
+| **Sayyadina** | healing | dust cloud that hides and heals friends |
+| **Dune Trapper** | explosive bolts, tripwires | quicksand that holds Harkonnen |
 
-Players can rate a match in the pause panel and at its end. The browser also reports errors and one frame rate per
-visit with the graphics card, without names. Everything is listed at `/api/reports`, which asks for a user name
-(anything) and the admin key as password. Without a key the page stays closed. On Cloudflare, set the key as a
-**secret** named `ADMIN_KEY` in the Worker's settings, or run `bunx wrangler secret put ADMIN_KEY`.
+## Prefer a program of its own?
 
-## Where the game differs from the spec
+The game is also available as a program for Windows, macOS and Linux, with its own window and full screen. It is the
+same game on the same servers, so you can play together with friends in the browser.
 
-The full design is in [docs/GAME_DESIGN_AND_TECH_SPEC.md](docs/GAME_DESIGN_AND_TECH_SPEC.md). Deliberate deviations:
+**[Download the latest version](https://github.com/amigo-labs/arrakis-citizen-hulud/releases/latest)**
 
-- The map is a 3200 × 1984 m basin instead of 3 × 3 km, and people are drawn larger than life.
-- **Digestion (new rule):** for 45 s after swallowing a harvester, the worm only damages the next one.
-- **Hook immunity (new rule):** 45 s after a ride ends before the worm can be hooked again.
-- Damage "kills" the worm only temporarily: it is driven underground for 25 s.
-- Command outposts crawl to another rock every five minutes. On the sand they are loud and shoot at half speed.
-- The ornithopter escorts the commander by itself until any Harkonnen boards it.
-- The Sietch is a walled labyrinth without a roof. Jetpacks fail inside.
-- The fortress generator is a target for Fremen: while it is down (90 s), Harkonnen shields do not recharge.
-- Harvesters are also dispatched automatically, so a match works without an engineer.
-- Harkonnen are told when an outpost comes under attack.
-- The soundtrack is synthesised and reacts only to what the player can perceive.
+| System | File | First start |
+| :-- | :-- | :-- |
+| **Windows** | `arrakis-win-x64-setup.exe` to install, `arrakis-win-x64.exe` to just start | Windows warns once: *More info*, then *Run anyway* |
+| **macOS** | `arrakis-mac-arm64.dmg` for Apple chips, `arrakis-mac-x64.dmg` for Intel | open it once, then *Open Anyway* in System Settings, Privacy & Security |
+| **Linux** | `arrakis-linux-x86_64.AppImage` | allow it to be executed, then start it |
+
+The warnings appear because the programs are not signed with a paid certificate. F11 switches to full screen, F10 picks
+another server.
+
+## If something is wrong
+
+- **It stutters:** press Esc and set *Graphics* to *Medium* or *Low*.
+- **The game does not start:** turn on hardware acceleration in your browser's settings.
+- **Something else, or an idea:** press Esc and choose **Give feedback**. The game is a beta, and every note helps.
+
+The game reports errors and frame rates automatically, without your name.
+
+---
+
+[What's new](https://github.com/amigo-labs/arrakis-citizen-hulud/releases) · [Run your own server](docs/HOSTING.md) ·
+[For developers](docs/DEVELOPMENT.md)
