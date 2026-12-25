@@ -35,7 +35,8 @@ export class Kit {
   clay(...pieces: Clay[]) { this.pieces.push(...pieces); return this; }
   get heavy() { return this.pieces.length > 0; }
 
-  private put(geo: THREE.BufferGeometry, look: Look, m: THREE.Matrix4, painted = false) {
+  private put(geo: THREE.BufferGeometry, look: Look, m: THREE.Matrix4) {
+    const painted = "color" in geo.attributes;
     const g = geo.clone();
     if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i));
     for (const name of Object.keys(g.attributes)) if (name !== "position" && name !== "normal" && !(painted && name === "color")) g.deleteAttribute(name);
@@ -108,7 +109,7 @@ export class Kit {
   both(build: (side: number) => void) { build(-1); build(1); return this; }
 
   *finish(): Generator<void, THREE.BufferGeometry> {
-    for (const p of this.pieces) this.put(yield* p.build(this.coarse), p.look, new THREE.Matrix4(), true);
+    for (const p of this.pieces) this.put(yield* p.build(this.coarse), p.look, new THREE.Matrix4());
     this.pieces = [];
     const g = mergeGeometries(this.parts);
     for (const p of this.parts) p.dispose();
@@ -166,7 +167,7 @@ finish.onBeforeCompile = (s) => {
         diffuseColor.rgb *= (0.88 + 0.24 * h3(vec3(floor(q), 7.0))) * mix(0.45, 1.0, seam);
       }
       // Wind-blown sand settles on everything that faces up.
-      float dust = smoothstep(0.35, 0.95, vON.y) * smoothstep(0.35, 0.75, wear) * mix(0.34, 0.08, skin) * solid;
+      float dust = smoothstep(0.35, 0.95, inverseTransformDirection(vTurn * vON, viewMatrix).y) * smoothstep(0.35, 0.75, wear) * mix(0.34, 0.08, skin) * solid;
       // Bare streaks where paint and polish have been scratched.
       if (uFine > 0.5 && vS.y > 0.2) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.29, 0.28), smoothstep(0.78, 0.9, n3(vO * vec3(1.1, 9.0, 4.6))) * 0.16);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.33, 0.15), dust);`)
