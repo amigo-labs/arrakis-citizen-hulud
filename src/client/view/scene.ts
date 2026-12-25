@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { CLASSES, ORNI, WORM, type ClassId } from "../../shared/config.ts";
-import { COLS, H, ROWS, W, clamp, ground, rockDepth, traceWorld, type Vec3 } from "../../shared/map.ts";
+import { COLS, H, ROWS, W, clamp, ground, isRock, rockDepth, traceWorld, type Vec3 } from "../../shared/map.ts";
 import type { Fx, PlayerView, Snapshot, WormView } from "../../shared/protocol.ts";
 import { Machine, buildDevice } from "./models.ts";
 import { Particles, type Spray } from "./particles.ts";
@@ -46,7 +46,6 @@ export class Scene {
   private marks: { fx: Fx; born: number; life: number }[] = [];
   private heat = new THREE.DataTexture(new Uint8Array(COLS * ROWS), COLS, ROWS, THREE.RedFormat);
   private speeds = new Map<number, { x: number; y: number; v: number; a: number }>();
-  private trail = new Map<number, { x: number; y: number; side: number }>();
   private shake = 0;
   private distance = 40;
   private dustClock = 0;
@@ -138,7 +137,7 @@ export class Scene {
     for (const s of this.soldiers.values()) { this.scene.remove(s.root); s.dispose(); }
     for (const m of this.machines.values()) this.scene.remove(m.root);
     for (const d of this.devices.values()) this.scene.remove(d);
-    this.soldiers.clear(); this.machines.clear(); this.devices.clear(); this.speeds.clear(); this.trail.clear();
+    this.soldiers.clear(); this.machines.clear(); this.devices.clear(); this.speeds.clear();
     this.marks = []; this.lines = []; this.prints.clear(); DUST.dense.fill(0);
     this.started = false;
   }
@@ -289,23 +288,19 @@ export class Scene {
       // The rules know only smooth rock; the figure stands on the ledges that are drawn.
       if (this.level && !p.air && p.z - ground(p.x, p.y) < 2) m.root.position.y += relief(p.x, p.y);
       coarsen(m.root, this.camera.position.distanceTo(m.root.position) > (this.level === 2 ? 190 : this.level ? 130 : 70));
-      this.steps(p, now);
+      this.steps(p, now, m.planted, old.a);
       m.root.visible = !dark;
       if (p.ski && old.v > 40 && Math.random() < dt * 40) this.particles.spray(p.x, p.y, p.z, { n: 2, speed: 14, up: 22, life: 0.8, size: 5, color: COLOR.sand, gravity: 30, grow: 8, alpha: 0.6 });
       if (p.air && p.faction === "harkonnen" && Math.random() < dt * 30) this.particles.spray(p.x, p.y, p.z + 3, { n: 1, speed: 6, up: -20, life: 0.5, size: 4, color: 0xc8b8a8, grow: 8, alpha: 0.35 });
     }
-    for (const [id, m] of this.soldiers) if (!seen.has(id)) { this.scene.remove(m.root); m.dispose(); this.soldiers.delete(id); this.speeds.delete(id); this.trail.delete(id); }
+    for (const [id, m] of this.soldiers) if (!seen.has(id)) { this.scene.remove(m.root); m.dispose(); this.soldiers.delete(id); this.speeds.delete(id); }
   }
 
-  /** Every other step leaves a print of the other foot; hidden figures leave none. */
-  private steps(p: PlayerView, now: number) {
-    if (p.air || p.ski || p.riding || p.camo || !this.level || rockDepth(p.x, p.y) > -2 || p.z - ground(p.x, p.y) > 1.5) return;
-    const last = this.trail.get(p.id) ?? { x: p.x, y: p.y, side: 1 }, dx = p.x - last.x, dy = p.y - last.y, d = Math.hypot(dx, dy);
-    if (d > 60 || !this.trail.has(p.id)) { this.trail.set(p.id, { x: p.x, y: p.y, side: 1 }); return; }
-    if (d < 8.5) return;
-    const a = Math.atan2(dy, dx), w = last.side * 1.4;
-    this.prints.add(p.x - Math.sin(a) * w, p.y + Math.cos(a) * w, a, 4, 2.1, now, 28, false, 0.5);
-    this.trail.set(p.id, { x: p.x, y: p.y, side: -last.side });
+  /** A foot that touches down leaves its print; hidden figures leave none. */
+  private steps(p: PlayerView, now: number, side: number, way: number) {
+    if (!side || p.air || p.ski || p.riding || p.camo || !this.level || rockDepth(p.x, p.y) > -2 || p.z - ground(p.x, p.y) > 1.5) return;
+    const c = Math.cos(way), s = Math.sin(way), w = side * 1.2, ahead = 3;
+    this.prints.add(p.x + c * ahead - s * w, p.y + s * ahead + c * w, way, 4, 2.1, now, 28, false, 0.5);
   }
 
   private vehicles(s: Snapshot, now: number, dt: number, dark: boolean) {
@@ -371,7 +366,13 @@ export class Scene {
     this.dustClock += dt;
     if (own || w.state === "driven" || this.dustClock < 0.03) return;
     this.dustClock = 0;
-    const z = ground(w.x, w.y);
+    const z = ground(w.x, w.y), near = Math.hypot(w.x - s.you.x, w.y - s.you.y);
+    // The ground trembles under people who stand on it, more and more as he comes closer.
+    if (near < WORM.wormsign && s.you.alive && !s.you.air && !s.you.mount && !s.you.riding && w.state !== "ridden") {
+      const force = (1 - near / WORM.wormsign) ** 2 * (w.state === "telegraph" ? 1.6 : 1) * (isRock(s.you.x, s.you.y) ? 0.35 : 1);
+      this.kick(3 * force);
+      if (force > 0.15) this.particles.spray(s.you.x, s.you.y, ground(s.you.x, s.you.y) + 1, { n: 2, speed: 8, up: 16 + 20 * force, life: 0.5, size: 1.6, color: COLOR.sand, gravity: 90, spread: 45, alpha: 0.8 });
+    }
     if (w.state === "telegraph") this.particles.spray(w.x, w.y, z, { n: 7, speed: 40, up: 60, life: 0.8, size: 9, color: COLOR.sand, gravity: 90, spread: 40 });
     else if (w.state === "under") this.particles.spray(w.x, w.y, z + 5, { n: 3, speed: 26, up: 40, life: 1.1, size: 9, color: COLOR.sand, gravity: 50, spread: 26, grow: 9, alpha: 0.6 });
     else for (let i = 0; i < w.body.length; i += 6) this.particles.spray(w.body[i], w.body[i + 1], ground(w.body[i], w.body[i + 1]) + 3, { n: 1, speed: 30, up: 22, life: 1, size: 10, color: COLOR.sand, gravity: 40, spread: 26, grow: 10, alpha: 0.5 });

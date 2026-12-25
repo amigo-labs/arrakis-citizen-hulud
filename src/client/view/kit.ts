@@ -16,13 +16,18 @@ const rounded = new Map<string, THREE.BufferGeometry>();
 const BLOCK = new THREE.BoxGeometry(1, 1, 1), PEBBLE = new THREE.SphereGeometry(1, 6, 4);
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** Which bones move a point, as pairs of bone and share that add up to 1; at most four pairs. */
+export type Weigh = (x: number, y: number, z: number) => number[];
+interface Joint { weigh: Weigh; at: V3 }
+
 /**
  * Collects many small shapes and bakes them into one geometry with one material, so a richly detailed model costs
  * a single draw call per moving part. Models look along +x, y is up, +z is their right side.
  */
 export class Kit {
   private parts: THREE.BufferGeometry[] = [];
-  private pieces: Clay[] = [];
+  private pieces: { clay: Clay; joint: Joint | null }[] = [];
+  private joint: Joint | null = null;
   /** Coarse kits build the same model for the distance with a fraction of the triangles. */
   constructor(private coarse = false) {}
 
@@ -32,7 +37,9 @@ export class Kit {
   }
 
   /** Sculpted pieces, already coloured vertex by vertex. They take time and are worked out by `finish`. */
-  clay(...pieces: Clay[]) { this.pieces.push(...pieces); return this; }
+  clay(...pieces: Clay[]) { for (const clay of pieces) this.pieces.push({ clay, joint: this.joint }); return this; }
+  /** Everything that follows hangs on the skeleton: moved to `at` and weighed point by point. */
+  on(weigh: Weigh, at: V3 = [0, 0, 0]) { this.joint = { weigh, at }; return this; }
   get heavy() { return this.pieces.length > 0; }
 
   private put(geo: THREE.BufferGeometry, look: Look, m: THREE.Matrix4) {
@@ -42,6 +49,7 @@ export class Kit {
     for (const name of Object.keys(g.attributes)) if (name !== "position" && name !== "normal" && !(painted && name === "color")) g.deleteAttribute(name);
     g.clearGroups();
     g.applyMatrix4(m);
+    if (this.joint) this.hang(g, this.joint);
     const n = g.attributes.position.count, c = new THREE.Color(look.c);
     const color = new Float32Array(n * 3), surf = new Float32Array(n * 4);
     const s = [look.r ?? 0.7, look.m ?? 0, look.skin ? -1 : look.glow ?? 0, look.panel ? -look.panel : 0];
@@ -57,6 +65,17 @@ export class Kit {
     g.setAttribute("surf", new THREE.BufferAttribute(surf, 4));
     this.parts.push(g);
     return this;
+  }
+
+  private hang(g: THREE.BufferGeometry, { weigh, at }: Joint) {
+    g.translate(...at);
+    const p = g.attributes.position, index = new Uint16Array(p.count * 4), weight = new Float32Array(p.count * 4);
+    for (let i = 0; i < p.count; i++) {
+      const w = weigh(p.getX(i), p.getY(i), p.getZ(i));
+      for (let j = 0; j < w.length; j += 2) { index[i * 4 + j / 2] = w[j]; weight[i * 4 + j / 2] = w[j + 1]; }
+    }
+    g.setAttribute("skinIndex", new THREE.BufferAttribute(index, 4));
+    g.setAttribute("skinWeight", new THREE.BufferAttribute(weight, 4));
   }
 
   /** Box with softened edges; `soft` is the edge radius. */
@@ -109,7 +128,11 @@ export class Kit {
   both(build: (side: number) => void) { build(-1); build(1); return this; }
 
   *finish(): Generator<void, THREE.BufferGeometry> {
-    for (const p of this.pieces) this.put(yield* p.build(this.coarse), p.look, new THREE.Matrix4());
+    for (const { clay, joint } of this.pieces) {
+      const g = yield* clay.build(this.coarse);
+      this.joint = joint;
+      this.put(g, clay.look, new THREE.Matrix4());
+    }
     this.pieces = [];
     const g = mergeGeometries(this.parts);
     for (const p of this.parts) p.dispose();
@@ -131,6 +154,9 @@ finish.onBeforeCompile = (s) => {
       varying vec4 vS; varying vec3 vO, vON; varying mat3 vTurn;`)
     .replace("#include <begin_vertex>", `#include <begin_vertex>
       vS = surf; vO = position; vON = normal; vTurn = normalMatrix;
+      #ifdef USE_SKINNING
+        vTurn = normalMatrix * mat3(bindMatrixInverse * (skinWeight.x * boneMatX + skinWeight.y * boneMatY + skinWeight.z * boneMatZ + skinWeight.w * boneMatW) * bindMatrix);
+      #endif
       if (surf.w > 0.0) {
         float gust = uTime * 4.3 + position.y * 0.55 + modelMatrix[3].x * 0.1;
         transformed.x += (sin(gust) + 0.5 * sin(gust * 2.3 + position.z)) * 0.5 * surf.w;
@@ -229,8 +255,18 @@ export function work(ms: number): boolean {
 }
 
 /** Mesh from a kit that is baked once and shared by everything built under the same name. */
-export function mesh(to: THREE.Object3D, name: string, build: (k: Kit) => void): THREE.Mesh {
-  const m = new THREE.Mesh(undefined, finish);
+export function mesh(to: THREE.Object3D, name: string, build: (k: Kit) => void): THREE.Mesh { return dress(new THREE.Mesh(undefined, finish), to, name, build); }
+
+/** The same for a mesh that bends with its bones. `rest` says where each bone sits in the model as it was built. */
+export function skin(to: THREE.Object3D, name: string, bones: THREE.Bone[], rest: V3[], build: (k: Kit) => void): THREE.SkinnedMesh {
+  const m = dress(new THREE.SkinnedMesh(undefined, finish), to, name, build);
+  m.bind(new THREE.Skeleton(bones, rest.map(([x, y, z]) => new THREE.Matrix4().makeTranslation(-x, -y, -z))), new THREE.Matrix4());
+  // Generous, so that no pose leaves it; measuring every point would cost far more.
+  m.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 18);
+  return m;
+}
+
+function dress<T extends THREE.Mesh>(m: T, to: THREE.Object3D, name: string, build: (k: Kit) => void): T {
   m.geometry = bake(name, build, false, m);
   m.userData = { solid: finish, coarse: false, bake: (coarse: boolean) => bake(name, build, coarse, m) };
   m.castShadow = m.receiveShadow = true;
@@ -244,6 +280,12 @@ export function coarsen(root: THREE.Object3D, coarse: boolean) {
   root.traverse((o) => { if (o instanceof THREE.Mesh && o.userData.bake) { o.userData.coarse = coarse; o.geometry = o.userData.bake(coarse); } });
 }
 
+export function bone(to: THREE.Object3D, x: number, y: number, z: number) {
+  const b = new THREE.Bone();
+  b.position.set(x, y, z);
+  to.add(b);
+  return b;
+}
 export function pivot(to: THREE.Object3D, x: number, y: number, z: number) {
   const g = new THREE.Group();
   g.position.set(x, y, z);
