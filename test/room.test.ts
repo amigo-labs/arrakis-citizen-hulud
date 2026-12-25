@@ -6,6 +6,7 @@ import { snapshotFor } from "../src/server/view.ts";
 import { moodOf } from "../src/client/music.ts";
 import { ground, SIETCH } from "../src/shared/map.ts";
 import { Sim } from "../src/sim/state.ts";
+import { SIZE, lineup, teams, validSize } from "../src/shared/config.ts";
 
 class Fake implements Client {
   playerId = 0; name = ""; token = ""; log: ServerMsg[] = [];
@@ -32,6 +33,34 @@ describe("room", () => {
     room.handle(all[11], '{"t":"leave"}');
     expect(room.sim.players.find((p) => p.faction === "worm")!.bot).toBe(true);
     expect(extra.last("lobby")!.free.worm).toBe(1);
+  });
+  test("a room holds 5 to 14, keeps its size over rounds and storage, and cannot change while someone plays", () => {
+    for (let size = SIZE.min; size <= SIZE.max; size++) {
+      let now = 1000;
+      const room = new Room(() => now);
+      room.resize(size);
+      const team = teams(size), all = (Object.keys(team) as (keyof typeof team)[]).flatMap((f) => Array.from({ length: team[f] }, () => join(room, f)));
+      expect(all.length).toBe(size);
+      expect(new Set(all.map((c) => c.playerId)).size).toBe(size);
+      expect(join(room, "fremen").last("error")).toBeDefined();
+      expect(all[0].last("lobby")).toMatchObject({ size, humans: size });
+      room.resize(size === SIZE.min ? SIZE.max : SIZE.min);
+      const next = new Room(() => now);
+      expect(next.load(room.save())).toBe(true);
+      for (const r of [room, next]) {
+        r.sim.finish("worm", "test");
+        r.tick(); now += 60_000; r.tick();
+        expect(r.sim.end).toBeNull();
+        expect(r.sim.players.length).toBe(size);
+      }
+    }
+  });
+  test("small matches bring the classes that can reach the goals, large ones every class", () => {
+    expect(lineup("fremen", 5)).toEqual(["fedaykin", "saboteur"]);
+    expect(lineup("harkonnen", 5)).toEqual(["trooper", "engineer"]);
+    expect(new Set(lineup("fremen", 12)).size).toBe(6);
+    expect(lineup("fremen", 14).length).toBe(7);
+    expect(["4", "15", "x", null, "7", 14].map(validSize)).toEqual([12, 12, 12, 12, 7, 14]);
   });
   test("a dropped player keeps the seat for a minute and can resume", () => {
     let now = 1000;
@@ -169,6 +198,14 @@ describe("directory", () => {
     expect(code(d.quick("worm", "", true))).toBe(a);
     d.report(b, { harkonnen: 0, fremen: 0, worm: 0 }, 12);
     expect(code(d.quick("fremen"))).toBe(a);
+  });
+  test("knows the size of a room, however many places are taken", () => {
+    const d = new Directory(), c = code(d.create(false, "", 7));
+    expect(d.size(c)).toBe(7);
+    d.report(c, { harkonnen: 1, fremen: 3, worm: 0 }, 3);
+    expect(d.size(c)).toBe(7);
+    expect(d.size(code(d.quick("worm")))).toBe(12);
+    expect(d.size("BCDFG")).toBe(0);
   });
   test("forgets abandoned rooms and refuses more than the limit", () => {
     let now = 0;

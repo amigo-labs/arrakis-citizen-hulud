@@ -40,7 +40,7 @@ describe("saved matches", () => {
   test("old, foreign or empty saves are refused, and an empty room clears its save", () => {
     let now = 0;
     const room = new Room(() => now), c = join(room, "worm"), raw = room.save();
-    expect(new Room(() => now).load(raw.replace('"v":1', '"v":0'))).toBe(false);
+    expect(new Room(() => now).load(raw.replace('"v":2', '"v":0'))).toBe(false);
     now = 700_000;
     expect(new Room(() => now).load(raw)).toBe(false);
     let last: string | null = "x";

@@ -154,7 +154,7 @@ describe("Shai-Hulud", () => {
 describe("win conditions", () => {
   test("Harkonnen: quota", () => {
     const sim = empty();
-    sim.quota = MATCH.quota - 100;
+    sim.quota = sim.goals.quota - 100;
     const h = sim.addUnit("harvester", SAND.x, SAND.y, 1400);
     Object.assign(h, { state: "evac", timer: 0.1, load: 200 });
     run(sim, 0.5);
@@ -167,7 +167,7 @@ describe("win conditions", () => {
       const h = byClass(sim, "trooper"), f = byClass(sim, "sayyadina");
       put(h, SIETCH.x, SIETCH.y);
       hold(sim, h, { interact: true });
-      run(sim, MATCH.plantTime + 0.5);
+      run(sim, sim.goals.plantTime + 0.5);
       expect(sim.chargeAt).toBeGreaterThan(0);
       hold(sim, h, {});
       if (defuse) { put(f, SIETCH.x, SIETCH.y); hold(sim, f, { interact: true }); }

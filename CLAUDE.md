@@ -1,6 +1,6 @@
 # Arrakis: Citizen Hulud
 
-Asymmetric 1v5v6 multiplayer game (Shai-Hulud, Harkonnen, Fremen). The design bible is
+Asymmetric multiplayer game (Shai-Hulud, Harkonnen, Fremen): 1v5v6 by default, 5 to 14 participants in private rooms. The design bible is
 `docs/GAME_DESIGN_AND_TECH_SPEC.md`; read the relevant section before changing a mechanic.
 We are building **Track A**, which has grown into a 3D browser game (Three.js). Track B (Unreal Engine 5) exists only in the spec.
 
@@ -8,7 +8,7 @@ We are building **Track A**, which has grown into a 3D browser game (Three.js). 
 - `bun install`, then `bun run dev`: http://localhost:3000 (LAN URLs are printed; `PORT` overrides)
 - `bun run dev:cf`: the same game in Cloudflare's local runtime, port 8787
 - `bun test` and `bun run typecheck`: both must pass before a commit
-- `bun run balance [matches]`: headless bot matches in parallel, prints win split. `bun run balance N -v` logs the match with seed N
+- `bun run balance [matches]`: headless bot matches in parallel, prints win split. `bun run balance N -v` logs the match with seed N, `--size=5..14` plays another match size
 - `bun scripts/load.ts [url] [seconds]`: 12 simulated clients, prints tick rate and latency
 
 ## Layout
@@ -28,5 +28,5 @@ We are building **Track A**, which has grown into a 3D browser game (Three.js). 
 - `move.ts` must stay deterministic and free of server state, or prediction drifts (`test/net.test.ts`).
 - World axes: x east, y south, z up. Three.js uses (x, z, y).
 - Use `sim.rand()` in `src/sim`, never `Math.random()`, so matches stay reproducible. Scale continuous effects by `dt`.
-- Rerun `bun run balance 80` after changing tuning values or bot behaviour.
+- Rerun `bun run balance 80` after changing tuning values or bot behaviour, also with `--size=5`, `8` and `14`. Goals per size are in `GOALS` (`config.ts`).
 - Commit messages are Conventional Commits (`feat`, `fix`, `docs`, ...): release-please turns `feat` and `fix` into the version and the changelog, so write those for players. Never edit versions or `CHANGELOG.md` by hand.

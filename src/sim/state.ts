@@ -1,5 +1,5 @@
 import {
-  CLASSES, CRAWL, GENERATOR, MATCH, NOISE, OUTPOST_HP, ROSTER, TEAM_SIZE, WORM,
+  CLASSES, CRAWL, GENERATOR, MATCH, NOISE, SIZE, WORM, goals, lineup,
   type ClassId, type DamageType, type Faction,
 } from "../shared/config.ts";
 import { CELL, COLS, FORTRESS, H, OUTPOST_SITES, ROWS, SIETCH, W, clamp, ground, isRock, type Vec2 } from "../shared/map.ts";
@@ -65,7 +65,7 @@ export interface Worm {
 }
 
 /** Matches saved under another version are dropped instead of loaded. */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 export class Sim {
   time = 0;
@@ -95,7 +95,7 @@ export class Sim {
   private nextId = 100;
   private seed: number;
 
-  constructor(seed = 1) {
+  constructor(seed = 1, readonly size = SIZE.standard) {
     this.seed = seed >>> 0;
     this.worm = {
       x: W / 2, y: H / 2 + 100, angle: 0, trail: [],
@@ -106,13 +106,10 @@ export class Sim {
     };
     let id = 1;
     for (const faction of ["harkonnen", "fremen", "worm"] as Faction[]) {
-      for (let i = 0; i < TEAM_SIZE[faction]; i++) {
-        const cls = ROSTER[faction][i % ROSTER[faction].length];
-        this.players.push(this.makePlayer(id++, faction, cls));
-      }
+      for (const cls of lineup(faction, size)) this.players.push(this.makePlayer(id++, faction, cls));
     }
     for (let i = 0; i < 3; i++) {
-      const o = this.addUnit("outpost", OUTPOST_SITES[i].x, OUTPOST_SITES[i].y, OUTPOST_HP);
+      const o = this.addUnit("outpost", OUTPOST_SITES[i].x, OUTPOST_SITES[i].y, this.goals.outpostHp);
       o.site = i;
       o.moveAt = CRAWL.every + i * CRAWL.stagger;
     }
@@ -269,6 +266,8 @@ export class Sim {
     const sim = new Sim();
     return Object.assign(sim, data, { vibration: Float32Array.from(data.vibration) });
   }
+
+  get goals() { return goals(this.size); }
 
   get timeLeft() { return Math.max(0, MATCH.duration - this.time); }
 }

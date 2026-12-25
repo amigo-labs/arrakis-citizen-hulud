@@ -61,8 +61,7 @@ function grow(sim: Sim) {
     w.hp = WORM.hp[stage - 1];
     sim.feed.push(stage === 3 ? "GRANDFATHER OF THE DESERT has awakened (stage 3)" : "Shai-Hulud grows (stage 2)");
   }
-  const d = MATCH.devour;
-  if (w.soldiers >= d.soldiers && w.harvesters >= d.harvesters && w.ornithopters >= d.ornithopters) {
+  if (w.soldiers >= sim.goals.soldiers && w.harvesters >= MATCH.devourHarvesters && w.ornithopters >= sim.goals.ornithopters) {
     sim.finish("worm", "The desert has taken its tribute.");
   }
 }

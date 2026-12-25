@@ -1,4 +1,4 @@
-import { CLASSES, DT, MATCH, ROSTER, type ClassId, type Faction } from "../shared/config.ts";
+import { CLASSES, DT, MATCH, ROSTER, SIZE, type ClassId, type Faction } from "../shared/config.ts";
 import { CALLS, emptyInput, type CallKind, type ClientMsg, type Input, type MatchRecord, type ServerMsg } from "../shared/protocol.ts";
 import { SAVE_VERSION, Sim, type Player } from "../sim/state.ts";
 import { H, W } from "../shared/map.ts";
@@ -39,7 +39,7 @@ const CALL_MAX = 4;
 const LOOKING = 1_200_000;
 
 /**
- * One 12-slot match. Bots hold every slot until a human takes it over. No runtime-specific APIs in here:
+ * One match with 5 to 14 slots. Bots hold every slot until a human takes it over. No runtime-specific APIs in here:
  * the same class runs inside the Bun server and inside a Cloudflare Durable Object.
  */
 export class Room {
@@ -58,8 +58,15 @@ export class Room {
   private queues = new Map<number, Input[]>();
   private restartAt = 0;
 
-  constructor(private now: () => number = Date.now) {
-    this.sim = new Sim(this.now());
+  constructor(private now: () => number = Date.now, private size = SIZE.standard) {
+    this.sim = new Sim(this.now(), size);
+  }
+
+  /** Only before anyone has a seat; a match keeps its size. */
+  resize(size: number) {
+    if (size === this.size || this.seats.size > 0) return;
+    this.size = size;
+    this.discard();
   }
 
   add(c: Client) {
@@ -112,6 +119,7 @@ export class Room {
     const d = JSON.parse(raw) as Saved;
     if (d.v !== SAVE_VERSION || !d.seats.length || this.now() - d.at > SAVE_MAX_AGE) return false;
     this.sim = Sim.load(d.sim);
+    this.size = this.sim.size;
     this.restartAt = d.restartAt;
     for (const p of this.sim.players) if (!p.bot) this.toBot(p.id);
     for (const s of d.seats) {
@@ -124,7 +132,7 @@ export class Room {
   /** Forgets a match that could not be restored. */
   discard() {
     this.seats.clear();
-    this.sim = new Sim(this.now());
+    this.sim = new Sim(this.now(), this.size);
     this.bots = new Bots();
   }
 
@@ -146,7 +154,7 @@ export class Room {
   }
 
   private lobby(): ServerMsg {
-    return { t: "lobby", free: this.free(), humans: this.humans };
+    return { t: "lobby", free: this.free(), humans: this.humans, size: this.size };
   }
 
   private toBot(id: number, name?: string) {
@@ -290,7 +298,7 @@ export class Room {
 
   private reset() {
     const old = this.sim;
-    this.sim = new Sim(this.now());
+    this.sim = new Sim(this.now(), this.size);
     this.bots = new Bots();
     this.restartAt = 0;
     this.queues.clear();
@@ -362,7 +370,7 @@ export class Room {
     }
     return {
       at: new Date(this.now()).toISOString(), winner: sim.end!.winner, reason: sim.end!.reason,
-      minutes: Math.round(sim.time / 6) / 10, humans, quota: Math.round(sim.quota),
+      minutes: Math.round(sim.time / 6) / 10, size: sim.size, humans, quota: Math.round(sim.quota),
       outpostsLeft: sim.units.filter((u) => u.kind === "outpost").length,
       soldiersEaten: sim.worm.soldiers, harvestersEaten: sim.worm.harvesters, ornithoptersEaten: sim.worm.ornithopters,
       classes,

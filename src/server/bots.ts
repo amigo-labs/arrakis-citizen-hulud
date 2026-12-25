@@ -1,4 +1,4 @@
-import { CLASSES, GEAR, WORM } from "../shared/config.ts";
+import { CLASSES, GEAR, WORM, teams } from "../shared/config.ts";
 import {
   CELL, COLS, FORTRESS, FREIGHTER, H, ROWS, SIETCH, W, angleDiff, clamp, dist, ground, isRock, nearest, slope, traceWorld, wallBetween, type Vec2, type Vec3,
 } from "../shared/map.ts";
@@ -367,7 +367,7 @@ export class Bots {
     if (d > 520 || d < 320) return;
     const friends = sim.players.filter((a) => a.alive && a.faction === "fremen" && dist(a, target) < 540).length;
     if (sim.time > m.rallyUntil + 40) m.rallyUntil = sim.time + 15;
-    if (friends < 3 && sim.time < m.rallyUntil) input.mx = input.my = 0;
+    if (friends < Math.min(3, teams(sim.size).fremen) && sim.time < m.rallyUntil) input.mx = input.my = 0;
   }
 
   /** Sandriders need a partner, so dead bots retrain once the worm is worth riding. */

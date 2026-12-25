@@ -32,10 +32,10 @@ function saveReports() {
     .catch((e) => console.error("Could not save the reports:", e.message));
 }
 
-function roomFor(code: string) {
+function roomFor(code: string, size?: number) {
   let r = rooms.get(code);
   if (!r) {
-    const room = new Room();
+    const room = new Room(Date.now, size);
     room.onChange = () => directory.report(code, room.free(), room.humans);
     room.onRecord = (m) => {
       directory.record(m);
@@ -86,7 +86,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
 const host: Backend = {
   stats: () => directory.stats,
   has: (code) => directory.has(code),
-  create: (by) => directory.create(false, by),
+  create: (by, size) => directory.create(false, by, size),
   quick: (faction, by, fresh) => directory.quick(faction, by, fresh),
   report: (r, by) => { const ok = reports.add(r, by); if (ok) saveReports(); return ok; },
   reports: () => reports.data,
@@ -128,7 +128,7 @@ const server = Bun.serve<{ code: string; client?: Client }>({
         },
       };
       ws.data.client = client;
-      roomFor(ws.data.code).room.add(client);
+      roomFor(ws.data.code, directory.size(ws.data.code) || undefined).room.add(client);
     },
     message(ws, data) {
       const { room, wake } = roomFor(ws.data.code);

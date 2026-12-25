@@ -1,15 +1,17 @@
 /**
  * Runs headless bot-only matches and prints who wins and how, spread over the CPU cores.
- * Usage: bun run balance [matches]     event log of the match with seed N: bun run balance N -v
+ * Usage: bun run balance [matches] [--size=5..14]     event log of the match with seed N: bun run balance N -v
  */
 import { availableParallelism } from "node:os";
-import { DT } from "../src/shared/config.ts";
+import { DT, SIZE } from "../src/shared/config.ts";
 import { Bots } from "../src/server/bots.ts";
 import { Sim } from "../src/sim/state.ts";
 import { stepSim } from "../src/sim/step.ts";
 
+const size = Number(process.argv.find((a) => a.startsWith("--size="))?.slice(7) ?? SIZE.standard);
+
 function playMatch(seed: number, verbose: boolean) {
-  const sim = new Sim(seed * 7919);
+  const sim = new Sim(seed * 7919, size);
   const bots = new Bots();
   while (!sim.end) {
     bots.step(sim);
@@ -42,7 +44,7 @@ if (shard) {
 } else {
   const count = Math.min(matches, Math.max(1, availableParallelism()));
   const parts = await Promise.all(Array.from({ length: count }, async (_, i) => {
-    const proc = Bun.spawn([process.execPath, import.meta.path, String(matches), `--shard=${i}/${count}`], { stdout: "pipe", stderr: "inherit" });
+    const proc = Bun.spawn([process.execPath, import.meta.path, String(matches), `--shard=${i}/${count}`, `--size=${size}`], { stdout: "pipe", stderr: "inherit" });
     const text = await new Response(proc.stdout).text();
     if (await proc.exited !== 0) throw new Error(`shard ${i} failed`);
     return JSON.parse(text) as ReturnType<typeof playMatch>[];
