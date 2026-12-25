@@ -1,4 +1,5 @@
 import type { ClassId, Faction } from "./config.ts";
+import type { Key, Text, Value } from "./text.ts";
 
 export interface Input {
   mx: number; my: number;
@@ -154,6 +155,8 @@ export interface Stats {
   recent: { at: string; winner: Faction; minutes: number; humans: number; size?: number }[];
   /** Only matches with people on at least two sides: these tell something about balance. */
   versus: { matches: number; wins: Record<Faction, number> };
+  /** Only on the free test server: share of today's playing time that is left, 0 to 1. */
+  left?: number;
 }
 
 /** Sent by the browser to /api/report, without a name. */
@@ -166,13 +169,13 @@ export type Report =
 export type QuickAnswer =
   | { code: string }
   | { offer: { code: string; free: Record<Faction, number>; humans: number } }
-  | { refused: "full" | "many" }
+  | { refused: "full" | "many" | "spent" }
 
 export interface GameEnd {
   board: ScoreRow[];
   winner: Faction;
-  reason: string;
-  awards: { title: string; name: string; detail: string }[];
+  reason: Key;
+  awards: { title: Key; name: Value; detail: Text }[];
 }
 
 export type ServerMsg =
@@ -181,10 +184,10 @@ export type ServerMsg =
   | { t: "joined"; id: number; faction: Faction; cls: ClassId; token: string; name: string }
   /** The seat is gone: the resume token is too old, its owner was idle for too long,
    *  or another tab took it over. */
-  | { t: "expired"; why?: "idle" | "replaced" }
+  | { t: "expired"; why?: "idle" | "replaced" | "spent" }
   | { t: "board"; rows: ScoreRow[] }
-  | { t: "error"; msg: string }
-  | { t: "feed"; msg: string }
+  | { t: "error"; msg: Text }
+  | { t: "feed"; msg: Text }
   | { t: "call"; kind: CallKind; x: number; y: number; id: number; name: string }
   | { t: "start" }
-  | { t: "end"; end: GameEnd; restartIn: number };
+  | { t: "end"; end: GameEnd; restartIn: number; last?: boolean };

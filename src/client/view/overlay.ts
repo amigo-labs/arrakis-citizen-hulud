@@ -6,6 +6,8 @@ import { reachOf, type Scene, type View } from "./scene.ts";
 const TAU = Math.PI * 2;
 
 /** A call from a team mate, shown until `until` (seconds). */
+import { nameOf, t } from "../lang.ts";
+
 export interface Call { kind: CallKind; x: number; y: number; id: number; name: string; until: number }
 export const CALL_COLOR: Record<CallKind, string> = { look: "#ffffff", danger: "#ff5a3a", help: "#ffd23a", coming: "#8fe07a" };
 
@@ -42,7 +44,7 @@ export class Overlay {
     for (const m of markers(s)) this.marker(m, s, view, w, h);
     for (const c of this.calls) {
       if (c.id === s.you.id && c.kind !== "look" && c.kind !== "danger") continue;
-      this.marker({ x: c.x, y: c.y, z: ground(c.x, c.y) + 26, label: `${c.name}: ${CALLS[c.kind].label} ·`, color: CALL_COLOR[c.kind] }, s, view, w, h);
+      this.marker({ x: c.x, y: c.y, z: ground(c.x, c.y) + 26, label: `${c.name}: ${t(CALLS[c.kind].label)} ·`, color: CALL_COLOR[c.kind] }, s, view, w, h);
     }
     if (s.you.alive && s.you.faction !== "worm" && !s.you.riding) this.crosshair(s, aim, w / 2, h / 2);
     if (s.you.riding) this.balance(s, w, h);
@@ -61,7 +63,7 @@ export class Overlay {
       const at = this.scene.project(p.x, p.y, p.z + 22);
       if (!at || d > (ally ? 900 : 420)) continue;
       ctx.fillStyle = ally ? "#fff4d8" : p.marked ? "#ff3b2a" : "#ffb49a";
-      if (d < 260) { ctx.strokeText(p.name, at.x, at.y - 7); ctx.fillText(p.name, at.x, at.y - 7); }
+      if (d < 260) { const name = nameOf(p); ctx.strokeText(name, at.x, at.y - 7); ctx.fillText(name, at.x, at.y - 7); }
       bar(at.x, at.y - 3, 34, p.hp / p.maxHp, ally ? "#a7e07a" : "#ff6a4a");
     }
     for (const u of s.units) {
@@ -184,15 +186,15 @@ function markers(s: Snapshot): Marker[] {
   const outposts = s.units.filter((u) => u.kind === "outpost");
   if (you.faction === "harkonnen") {
     return [
-      ...s.units.filter((u) => u.kind === "harvester").map((u) => at(u, 62, u.state === "evac" ? `Carryall in ${Math.ceil(u.timer)} s ·` : "Harvester", "#ff9a4a")),
-      ...outposts.filter((u) => u.alarm).map((u) => at(u, 84, "Under attack!", "#ff4a3a")),
-      ...(s.score.fuse > 0 ? [at(SIETCH, 40, "Guard the charge", "#ff4a3a")] : []),
+      ...s.units.filter((u) => u.kind === "harvester").map((u) => at(u, 62, u.state === "evac" ? `${t("Carryall in {0} s", Math.ceil(u.timer))} ·` : t("Harvester"), "#ff9a4a")),
+      ...outposts.filter((u) => u.alarm).map((u) => at(u, 84, t("Under attack!"), "#ff4a3a")),
+      ...(s.score.fuse > 0 ? [at(SIETCH, 40, t("Guard the charge"), "#ff4a3a")] : []),
     ];
   }
-  if (s.score.fuse > 0) return [at(SIETCH, 40, "Defuse the charge", "#ff4a3a")];
-  if (you.riding) return [at(FORTRESS, 90, "Fortress", "#ffe9a8")];
+  if (s.score.fuse > 0) return [at(SIETCH, 40, t("Defuse the charge"), "#ff4a3a")];
+  if (you.riding) return [at(FORTRESS, 90, t("Fortress"), "#ffe9a8")];
   return [
-    ...outposts.map((u) => at(u, 84, u.state === "moving" ? "Crawling outpost" : "Outpost", "#ffe9a8")),
-    ...(s.salvage && you.satchels === 0 ? [at(FREIGHTER, 34, "Freighter salvage", "#9fe0ff")] : []),
+    ...outposts.map((u) => at(u, 84, t(u.state === "moving" ? "Crawling outpost" : "Outpost"), "#ffe9a8")),
+    ...(s.salvage && you.satchels === 0 ? [at(FREIGHTER, 34, t("Freighter salvage"), "#9fe0ff")] : []),
   ];
 }

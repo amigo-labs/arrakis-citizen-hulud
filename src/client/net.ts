@@ -218,7 +218,7 @@ export class Connection {
     if (res?.status === 404) {
       this.token = ""; this.save();
       this.close();
-      this.onMessage({ t: "error", msg: `Room ${code} no longer exists.` });
+      this.onMessage({ t: "error", msg: ["Room {0} does not exist (any more).", code] });
     } else if (res?.ok) this.dial();
     else this.retry = window.setTimeout(() => this.redial(), 2500);
   }

@@ -1,9 +1,11 @@
 import { CLASSES, MATCH, ROSTER, SIZE, goals, teams, validSize, type ClassId, type Faction, type Goals } from "../shared/config.ts";
 import { clamp, type Vec3 } from "../shared/map.ts";
 import { CALLS, emptyInput, type CallKind, type QuickAnswer, type ScoreRow, type ServerMsg, type Snapshot, type Stats } from "../shared/protocol.ts";
+import type { Key } from "../shared/text.ts";
 import { Audio } from "./audio.ts";
 import { Coach } from "./coach.ts";
 import { addFeed, showBoard, showChronicle, showStats, updateHud } from "./hud.ts";
+import { LANGUAGES, choose, known, read, setLanguage, t, translatePage } from "./lang.ts";
 import { Connection, Prediction, Timeline } from "./net.ts";
 import { Feedback, describe, gpu, reportError, send, watchErrors } from "./report.ts";
 import { Overlay } from "./view/overlay.ts";
@@ -18,10 +20,12 @@ const store = {
 };
 
 watchErrors();
+setLanguage(choose(store.get("lang", ""), navigator.languages));
+translatePage();
 
 function startScene(): Scene {
   try { return new Scene(canvas); } catch (e) {
-    $("status").textContent = "This game needs WebGL 2. Please enable hardware acceleration in your browser.";
+    $("status").textContent = t("This game needs WebGL 2. Please enable hardware acceleration in your browser.");
     $<HTMLButtonElement>("go").disabled = true;
     reportError(`No WebGL: ${(e as Error).message}`);
     throw e;
@@ -47,23 +51,30 @@ const mouseLess = matchMedia("not all and (any-pointer: fine)");
 mouseLess.onchange = () => drawMenu();
 
 // ---- Menu ----
-const FACTIONS: Record<Faction, { name: string; line: string; help: (g: Goals) => string }> = {
+const FACTIONS: Record<Faction, { name: Key; line: Key; goal: (g: Goals) => string; keys: Key }> = {
   harkonnen: {
     name: "House Harkonnen", line: "Firepower, jetpacks, shields",
-    help: (g) => `Win: lift ${g.quota.toLocaleString("en")} spice, or hold E at the core of the Sietch labyrinth to arm an atomic charge.\nWASD move, Shift sprint, Space jetpack, Q shield, E calls the carryall early or boards an ornithopter. A shield on sand calls the worm.`,
+    goal: (g) => t("Lift {0} spice, or arm an atomic charge at the core of the Sietch labyrinth.", g.quota),
+    keys: "WASD move, Shift sprint, Space jetpack, Q shield. E calls the carryall early, boards an ornithopter and, when held at the core of the Sietch, arms the charge. A shield on sand calls the worm.",
   },
   fremen: {
     name: "The Fremen", line: "Stealth, thumpers, worm riding",
-    help: () => "Win: destroy all three command outposts, or ride Shai-Hulud with two Sandriders into the fortress in the north-west.\nWASD move, hold Shift to ski down dunes, rocks and dunes are cover. G throws smoke (Saboteur) or satchels looted from the freighter.",
+    goal: () => t("Destroy all three command outposts, or ride Shai-Hulud with two Sandriders into the fortress in the north-west."),
+    keys: "WASD move, hold Shift to ski down dunes. Rocks and dunes are cover. G throws smoke (Saboteur) or satchels looted from the freighter.",
   },
   worm: {
     name: "Shai-Hulud", line: "One player. Everything is food",
-    help: (g) => `Win: devour ${g.soldiers} soldiers${g.ornithopters ? "," : " and"} ${MATCH.devourHarvesters} harvesters${g.ornithopters ? ` and ${g.ornithopters} ornithopter${g.ornithopters > 1 ? "s" : ""}` : ""}, or outlast the clock.\nSteer with the mouse or A/D. Hunt the rings, stay clear of red rock. Dive with Space to build momentum and reach flyers.`,
+    goal: (g) => t(!g.ornithopters ? "Devour {0} soldiers and {1} harvesters, or outlast the clock."
+      : g.ornithopters === 1 ? "Devour {0} soldiers, {1} harvesters and one ornithopter, or outlast the clock."
+      : "Devour {0} soldiers, {1} harvesters and {2} ornithopters, or outlast the clock.", g.soldiers, MATCH.devourHarvesters, g.ornithopters),
+    keys: "Steer with the mouse or A/D. Hunt the rings, stay clear of red rock. Dive with Space to build momentum and reach flyers.",
   },
 };
 const stored = store.get("faction", "harkonnen");
 let faction: Faction = Object.hasOwn(FACTIONS, stored) ? (stored as Faction) : "harkonnen";
-let cls: ClassId = ROSTER[faction][0];
+/** The class last played on a side. */
+const usual = (f: Faction): ClassId => { const c = store.get(`class-${f}`, ""); return ROSTER[f].find((x) => x === c) ?? ROSTER[f][0]; };
+let cls = usual(faction);
 let free: Record<Faction, number> | null = null;
 /** Participants in the room we are in, bots included. */
 let size = SIZE.standard;
@@ -74,38 +85,49 @@ function radio(parent: HTMLElement, checked: boolean, html: string, onPick: () =
   b.type = "button"; b.disabled = disabled;
   b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(checked));
   b.innerHTML = html;
+  b.tabIndex = checked ? 0 : -1;
   b.onclick = onPick;
   parent.append(b);
 }
+/** Arrow keys walk through the choices, as in any group of radio buttons. */
+for (const id of ["factions", "classes"]) $(id).onkeydown = (e) => {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], all = [...$(id).querySelectorAll<HTMLButtonElement>("button:enabled")];
+  if (!step || !all.length) return;
+  e.preventDefault();
+  all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length].click();
+};
 
 const link = () => `${location.origin}/#${net.code}`;
 
 function drawMenu() {
   document.body.dataset.faction = faction;
-  const f = $("factions"), c = $("classes");
+  const f = $("factions"), c = $("classes"), held = [f, c].find((x) => x.contains(document.activeElement));
   f.replaceChildren(); c.replaceChildren();
   const n = free ? size : SIZE.standard, team = teams(n);
   for (const id of Object.keys(FACTIONS) as Faction[]) {
-    const seats = free ? `${free[id]} of ${team[id]} open` : team[id] === 1 ? "1 player" : `${team[id]} players`;
-    radio(f, id === faction, `<strong>${FACTIONS[id].name}</strong><span>${FACTIONS[id].line}<br>${seats}</span>`,
-      () => { faction = id; cls = ROSTER[id][0]; store.set("faction", id); drawMenu(); }, free?.[id] === 0);
+    const seats = free ? t("{0} of {1} open", free[id], team[id]) : "";
+    radio(f, id === faction, `<strong>${t(FACTIONS[id].name)}</strong><span>${t(FACTIONS[id].line)}${seats && `<br>${seats}`}</span>`,
+      () => { faction = id; cls = usual(id); store.set("faction", id); drawMenu(); }, free?.[id] === 0);
   }
-  if (faction !== "worm") for (const id of ROSTER[faction]) radio(c, id === cls, CLASSES[id].name, () => { cls = id; drawMenu(); });
+  if (faction !== "worm") for (const id of ROSTER[faction]) radio(c, id === cls, t(CLASSES[id].name), () => { cls = id; store.set(`class-${faction}`, id); drawMenu(); });
+  held?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
   const d = CLASSES[cls];
-  $("about").textContent = FACTIONS[faction].help(goals(n))
-    + (faction === "worm" ? "" : `\n\n${d.name}: ${d.primary.name}, ${d.secondary.name}. F: ${d.ability.name} (${d.ability.hint}).`);
-  $("rooms").hidden = !!net.code;
+  const row = (name: Key, text: string) => `<dt>${t(name)}</dt><dd>${text}</dd>`;
+  $("about").innerHTML = row("Goal", FACTIONS[faction].goal(goals(n)))
+    + (faction === "worm" ? "" : row("Weapons", `${t(d.primary.name)}, ${t(d.secondary.name)}`) + row("Ability", `${t(d.ability.name)}: ${t(d.ability.hint)}`));
+  $("keys").textContent = t(FACTIONS[faction].keys);
+  $("friends").hidden = !!net.code;
   $("room").hidden = !net.code;
   $("roomcode").textContent = net.code;
   const go = $<HTMLButtonElement>("go");
   $("phone").hidden = !mouseLess.matches;
   go.disabled = busy || mouseLess.matches || (!!net.code && (!free || free[faction] === 0));
-  go.textContent = net.code ? "Enter this room" : "Play now";
+  go.textContent = t(net.code ? "Enter this room" : "Play now");
 }
 
 const say = (text: string) => { $("status").textContent = text; };
 
-function toMenu(status = "Empty places are played by bots.") {
+function toMenu(status = t("Empty places are played by bots.")) {
   myId = 0; busy = false;
   timeline.clear(); prediction.clear(); scene.clear(); overlay.clear(); coach.stop();
   if (document.pointerLockElement) document.exitPointerLock();
@@ -127,27 +149,28 @@ type Offer = Extract<QuickAnswer, { offer: unknown }>["offer"];
 async function newRoom(path: string): Promise<{ code?: string; offer?: Offer } | null> {
   const res = await fetch(path, { method: "POST" }).catch(() => null);
   const body = await res?.json().catch(() => null) as { code?: string; offer?: Offer; error?: string } | null;
-  if (!body?.code && !body?.offer) say(body?.error ?? "The server does not answer. Please try again.");
+  if (!body?.code && !body?.offer) say(known(body?.error ?? "The server does not answer. Please try again."));
   return body;
 }
 
 async function openRoom(code: string) {
   code = code.trim().toUpperCase();
-  if (!/^[A-Z]{5}$/.test(code)) return say("A room code has five letters.");
+  if (!/^[A-Z]{5}$/.test(code)) return say(t("A room code has five letters."));
   const res = await fetch(`/api/rooms/${code}`).catch(() => null);
-  if (!res) return say("The server does not answer. Please try again.");
-  if (!res.ok) { history.replaceState(null, "", location.pathname); return say(`Room ${code} does not exist (any more).`); }
+  if (!res) return say(t("The server does not answer. Please try again."));
+  if (!res.ok) { history.replaceState(null, "", location.pathname); return say(t("Room {0} does not exist (any more).", code)); }
   history.replaceState(null, "", `#${code}`);
   free = null;
   net.open(code);
-  say("Share the link with your friends. Empty places are played by bots.");
+  say(t("Share the link with your friends. Empty places are played by bots."));
   drawMenu();
 }
 
 /** The wanted side is taken where people already play: join them on another side, or start alone. */
 function showOffer(o: Offer) {
   const box = $("offer"), [text, buttons] = [box.children[0], box.children[1]];
-  text.textContent = `${o.humans === 1 ? "Someone is" : `${o.humans} people are`} playing right now, but ${FACTIONS[faction].name} is taken there. Join them on another side?`;
+  text.textContent = o.humans === 1 ? t("Someone is playing right now, but this side is taken there: {0}. Join them on another side?", [FACTIONS[faction].name])
+    : t("{0} people are playing right now, but this side is taken there: {1}. Join them on another side?", o.humans, [FACTIONS[faction].name]);
   buttons.replaceChildren();
   const button = (label: string, onPick: () => void) => {
     const b = document.createElement("button");
@@ -156,9 +179,9 @@ function showOffer(o: Offer) {
     buttons.append(b);
   };
   for (const f of Object.keys(FACTIONS) as Faction[]) {
-    if (o.free[f] > 0) button(`Join as ${FACTIONS[f].name}`, () => { faction = f; cls = ROSTER[f][0]; store.set("faction", f); drawMenu(); play(o.code); });
+    if (o.free[f] > 0) button(t("Join as {0}", [FACTIONS[f].name]), () => { faction = f; cls = usual(f); store.set("faction", f); drawMenu(); play(o.code); });
   }
-  button(`Start a new match as ${FACTIONS[faction].name}`, () => play(null, true));
+  button(t("Start a new match as {0}", [FACTIONS[faction].name]), () => play(null, true));
   box.hidden = false;
   say("");
   (buttons.firstElementChild as HTMLElement).focus();
@@ -169,11 +192,12 @@ async function play(room: string | null = null, fresh = false) {
   if (mouseLess.matches || busy || (net.code && !free)) return;
   audio.start();
   lock();
-  const wish = { name: $<HTMLInputElement>("name").value, faction, cls };
-  store.set("name", wish.name);
+  const name = $<HTMLInputElement>("name").value.trim();
+  const wish = { name: name || t("Stranger"), faction, cls };
+  store.set("name", name);
   (document.activeElement as HTMLElement | null)?.blur();
   if (net.code && !room) return net.join(wish);
-  busy = true; $("offer").hidden = true; drawMenu(); say("Looking for a match…");
+  busy = true; $("offer").hidden = true; drawMenu(); say(t("Looking for a match…"));
   const found = room ? { code: room } : await newRoom(`/api/quick?faction=${faction}${fresh ? "&new" : ""}`);
   if (!found?.code) {
     busy = false;
@@ -187,22 +211,22 @@ async function play(room: string | null = null, fresh = false) {
 }
 const sizes = $<HTMLSelectElement>("size");
 for (let n = SIZE.min; n <= SIZE.max; n++) {
-  const t = teams(n);
-  sizes.add(new Option(`${n} players (1 + ${t.harkonnen} + ${t.fremen})`, String(n)));
+  const team = teams(n);
+  sizes.add(new Option(t("{0} players (1 + {1} + {2})", n, team.harkonnen, team.fremen), String(n)));
 }
 sizes.value = String(validSize(store.get("size", String(SIZE.standard))));
 sizes.onchange = () => store.set("size", sizes.value);
 $("create").onclick = async () => { const code = (await newRoom(`/api/rooms?size=${sizes.value}`))?.code; if (code) openRoom(code); };
 $("enter").onclick = () => openRoom($<HTMLInputElement>("code").value);
 $("code").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("enter").click(); } };
-$("copy").onclick = () => navigator.clipboard.writeText(link()).then(() => say("Link copied."), () => say(`Copy this link: ${link()}`));
+$("copy").onclick = () => navigator.clipboard.writeText(link()).then(() => say(t("Link copied.")), () => say(t("Copy this link: {0}", link())));
 $("quit").onclick = () => { history.replaceState(null, "", location.pathname); net.close(); free = null; toMenu(); };
 window.addEventListener("hashchange", () => { if (!myId && location.hash.length > 1) openRoom(location.hash.slice(1)); });
 
 // ---- Network ----
 function onStatus(s: "off" | "connecting" | "open" | "lost") {
   $("lost").hidden = !(s === "lost" && myId);
-  if (s === "lost" && !myId) { free = null; say("Connection lost. Reconnecting…"); drawMenu(); }
+  if (s === "lost" && !myId) { free = null; say(t("Connection lost. Reconnecting…")); drawMenu(); }
 }
 
 function receive(m: ServerMsg) {
@@ -212,13 +236,13 @@ function receive(m: ServerMsg) {
     case "error": {
       // In a private room the player can pick another side; everywhere else the attempt is over.
       if (!net.code || location.hash.length <= 1) { net.close(); free = null; history.replaceState(null, "", location.pathname); }
-      toMenu(m.msg);
+      toMenu(read(m.msg));
       break;
     }
     case "expired":
       net.close(); free = null;
       history.replaceState(null, "", location.pathname);
-      toMenu(m.why === "idle" ? "You were away for a while, so your place is free again." : m.why === "replaced" ? "This match continues in another tab." : "Your seat is gone. Start a new match.");
+      toMenu(t(m.why === "idle" ? "You were away for a while, so your place is free again." : m.why === "replaced" ? "This match continues in another tab." : m.why === "spent" ? "The test server has used up its free playing time for today. It is back at 00:00 UTC." : "Your seat is gone. Start a new match."));
       break;
     case "joined":
       myId = m.id; busy = false; result = "running";
@@ -244,18 +268,18 @@ function receive(m: ServerMsg) {
       writing?.focus();
       break;
     }
-    case "feed": addFeed(m.msg); break;
+    case "feed": addFeed(read(m.msg)); break;
     case "board": board = m.rows; if (!$("board").hidden) showBoard(board, myId); break;
     case "end":
       result = m.end.winner === timeline.latest?.you.faction ? "won" : "lost";
-      showChronicle(m.end, m.restartIn, myId);
+      showChronicle(m.end, m.restartIn, myId, m.last);
       // The form needs a mouse pointer, and there is nothing left to aim at.
       $("rate").append(feedback.form);
       if (document.pointerLockElement) document.exitPointerLock();
       break;
     case "call": {
       overlay.calls = [...overlay.calls.filter((c) => c.id !== m.id || c.kind !== m.kind), { ...m, until: now / 1000 + 7 }];
-      addFeed(`${m.name}: ${CALLS[m.kind].label}!`);
+      addFeed(`${m.name}: ${t(CALLS[m.kind].label)}!`);
       audio.call(m.kind === "danger" || m.kind === "help");
       break;
     }
@@ -291,8 +315,26 @@ $("quality").onchange = (e) => {
   store.set("quality", quality);
   scene.setLevel(quality === "auto" ? 2 : Number(quality));
 };
+const languages = $<HTMLSelectElement>("lang");
+for (const [code, name] of Object.entries(LANGUAGES)) languages.add(new Option(name, code));
+languages.value = store.get("lang", "");
+if (languages.selectedIndex < 0) languages.value = "";
+// A running match goes on after the reload, just like after a lost connection.
+languages.onchange = () => { store.set("lang", languages.value); location.reload(); };
 $("lessons").onclick = () => { const f = timeline.latest?.you.faction; if (f) coach.begin(f, true); lock(); };
-$("resume").onclick = () => lock();
+$("resume").onclick = () => { if (myId) lock(); else settings(false); };
+/** The pause panel also serves as the settings of the menu. */
+function settings(open: boolean) {
+  $("pause").hidden = !open;
+  if (open) { inGame(false); $("resume").focus(); } else $("settings").focus();
+}
+function inGame(on: boolean) {
+  $("pausetitle").textContent = t(on ? "Paused for you, not for the desert" : "Settings");
+  $("resume").textContent = t(on ? "Back to the game" : "Done");
+  for (const el of document.querySelectorAll<HTMLElement>("#pause .ingame")) el.hidden = !on;
+}
+$("settings").onclick = () => settings(true);
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !myId && !$("pause").hidden) settings(false); });
 $("again").onclick = () => lock();
 $("leave").onclick = () => { net.leave(); free = null; history.replaceState(null, "", location.pathname); toMenu(); };
 
@@ -304,7 +346,8 @@ function lock() {
 }
 function showPause() {
   $("pause").hidden = !myId || locked() || !$("chronicle").hidden;
-  $("invite").textContent = net.code ? `Friends can join this match: ${link()}` : "";
+  if (myId) inGame(true);
+  $("invite").textContent = net.code ? t("Friends can join this match: {0}", link()) : "";
 }
 document.addEventListener("pointerlockchange", () => {
   if (!locked()) { keys.clear(); mouse.left = mouse.right = false; }
@@ -333,7 +376,7 @@ window.addEventListener("keydown", (e) => {
   const n = /^Digit([1-6])$/.exec(e.code);
   const mine = timeline.latest?.you.faction;
   const pick = n && mine && ROSTER[mine][Number(n[1]) - 1];
-  if (pick && mine !== "worm") { net.send({ t: "class", cls: pick }); addFeed(`Next deployment: ${CLASSES[pick].name}`); }
+  if (pick && mine !== "worm") { net.send({ t: "class", cls: pick }); addFeed(t("Next deployment: {0}", [CLASSES[pick].name])); }
 });
 window.addEventListener("keyup", (e) => { keys.delete(e.code); if (e.code === "Tab") showBoard(null); });
 window.addEventListener("blur", () => { keys.clear(); mouse.left = mouse.right = false; showBoard(null); });
@@ -434,6 +477,6 @@ function adapt(now: number) {
 $<HTMLInputElement>("name").value = store.get("name", "");
 toMenu();
 const ticket = Connection.savedTicket();
-if (ticket) { say("Returning to your match…"); net.open(ticket.code, ticket.token); }
+if (ticket) { say(t("Returning to your match…")); net.open(ticket.code, ticket.token); }
 else if (location.hash.length > 1) openRoom(location.hash.slice(1));
 requestAnimationFrame(frame);

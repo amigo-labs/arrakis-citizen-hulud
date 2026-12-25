@@ -25,12 +25,25 @@ Players open `http://<address of the server>:3000` in the browser, or press F10 
 | `ADMIN_KEY` | | opens the beta reports, see below |
 | `TRUST_PROXY` | | `1` behind a reverse proxy that sets `X-Forwarded-For`; needed for limits per person |
 
+## Changed versions
+
+The game is under the [AGPL-3.0](../LICENSE). Whoever runs a changed version for others has to offer them its source
+code: publish it, and let the *Source code* link in the menu (`src/client/index.html`) point there.
+
 ## Cloudflare Workers
 
 `wrangler.jsonc` is ready: every room is a Durable Object, and a small lobby object knows
 the rooms and keeps the statistics. With the repository connected in the Cloudflare dashboard, a push to `main`
 deploys; other branches become previews. By hand: `bunx wrangler login`, then `bun run deploy:cf`. Test locally
 with `bun run dev:cf`. Running matches are saved every five seconds and go on after a deployment.
+
+### Free plan
+
+`arrakis.amigo-labs.dev` is a test server and stays on Cloudflare's free plan, which never costs anything but stops
+working once a daily limit is reached. The tightest one is 100,000 requests, and every player uses about one per second.
+`src/server/allowance.ts` counts along: at 75% no new round starts, and running ones are played to their end. That is
+enough for about 20 hours of play per day for one person, or two and a half hours for eight. The menu shows what is left. The limits belong to the whole Cloudflare account, so other
+Workers there use them too, and the count does not see those. The Docker server has no such limit.
 
 ## Beta reports
 

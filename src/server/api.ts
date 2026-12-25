@@ -1,5 +1,6 @@
 import { ROSTER, validSize, type Faction } from "../shared/config.ts";
 import type { QuickAnswer, Report, Stats } from "../shared/protocol.ts";
+import type { Key } from "../shared/text.ts";
 import { CODE } from "./directory.ts";
 import { parseReport, reportPage, type ReportData } from "./reports.ts";
 
@@ -39,7 +40,8 @@ async function allowed(req: Request, key: string): Promise<boolean> {
 const REFUSED = {
   full: [503, "All rooms are busy. Please try again in a few minutes."],
   many: [429, "You already have several rooms open. Close one or try again in a few minutes."],
-} as const;
+  spent: [503, "The test server has used up its free playing time for today. It is back at 00:00 UTC."],
+} as const satisfies Record<string, [number, Key]>;
 const answer = (a: QuickAnswer) => ("refused" in a ? json({ error: REFUSED[a.refused][1] }, REFUSED[a.refused][0]) : json(a));
 
 /** Everything under /api/, the same for both hosts. `by` identifies the caller, or is empty for "do not limit". */
@@ -57,7 +59,7 @@ export async function api(req: Request, host: Backend, by: string, adminKey?: st
     const r = parseReport(await req.text());
     if (!r) return json({ error: "Not a report." }, 400);
     if (r.kind === "error") r.detail = `${r.detail}\n${(req.headers.get("user-agent") ?? "").slice(0, 250)}`;
-    return (await host.report(r, by)) ? json({ ok: true }) : json({ error: "Too many reports. Please try again later." }, 429);
+    return (await host.report(r, by)) ? json({ ok: true }) : json({ error: "Too many reports. Please try again later." satisfies Key }, 429);
   }
   if (pathname === "/api/reports") {
     if (!adminKey) return json({ error: "Set ADMIN_KEY on the server to read reports." }, 404);

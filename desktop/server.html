@@ -21,18 +21,28 @@
 </head>
 <body>
 <form action="https://connect.invalid/">
-  <h1>Choose a server</h1>
+  <h1 id="heading">Choose a server</h1>
   <p id="error" role="alert"></p>
-  <label>Server address
+  <label><span id="address">Server address</span>
     <input id="server" name="server" autofocus autocomplete="off" spellcheck="false" placeholder="arrakis.amigo-labs.dev">
   </label>
-  <button>Connect</button>
-  <small>Leave the address empty to play online. A server on your own network looks like 192.168.0.5:3000. F10 opens this page again, F11 toggles full screen.</small>
+  <button id="connect">Connect</button>
+  <small id="help">Leave the address empty to play online. A server on your own network looks like 192.168.0.5:3000. F10 opens this page again, F11 toggles full screen.</small>
 </form>
 <script>
   const q = new URLSearchParams(location.search);
+  // The same rule as in the game: the first system language that we have, else English.
+  const german = { heading: "Server auswählen", address: "Serveradresse", connect: "Verbinden",
+    help: "Lass die Adresse leer, um online zu spielen. Ein Server in deinem Netzwerk sieht so aus: 192.168.0.5:3000. F10 öffnet diese Seite wieder, F11 wechselt den Vollbildmodus." };
+  const errors = {
+    silent: { en: "No answer from {0}.", de: "Keine Antwort von {0}." },
+    address: { en: "This is not a server address.", de: "Das ist keine Serveradresse." },
+  };
+  const lang = navigator.languages.map((l) => l.slice(0, 2)).find((l) => l === "de" || l === "en") ?? "en";
+  document.documentElement.lang = lang;
+  if (lang === "de") for (const [id, text] of Object.entries(german)) document.getElementById(id).textContent = text;
   document.getElementById("server").value = q.get("server") ?? "";
-  document.getElementById("error").textContent = q.get("error") ?? "";
+  document.getElementById("error").textContent = (errors[q.get("error")]?.[lang] ?? "").replace("{0}", () => q.get("host") ?? "");
 </script>
 </body>
 </html>

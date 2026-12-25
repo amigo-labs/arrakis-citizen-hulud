@@ -50,6 +50,8 @@ export class Room {
   /** Called every few seconds with the state to store, and with null when the match is over for everyone. */
   onSave: (data: string | null) => void = () => {};
   onError: (e: unknown) => void = () => {};
+  /** The host has no capacity for another round: the running one is played to its end. */
+  lastRound = false;
   private savedAt = 0;
   private failures = 0;
   private bots = new Bots();
@@ -227,6 +229,7 @@ export class Room {
   }
 
   private join(c: Client, name: string, faction: Faction, cls: ClassId) {
+    if (this.lastRound && this.seats.size === 0) return c.send({ t: "expired", why: "spent" });
     // An empty room idles, so the first human always starts a fresh match.
     if (this.seats.size === 0) this.reset();
     const old = this.seats.get(c.token);
@@ -312,7 +315,15 @@ export class Room {
 
   private sendEnd(c: Client) {
     const restartIn = Math.max(0, Math.ceil((this.restartAt - this.now()) / 1000));
-    c.send({ t: "end", end: this.sim.end!, restartIn });
+    c.send({ t: "end", end: this.sim.end!, restartIn, last: this.lastRound || undefined });
+  }
+
+  private close() {
+    for (const s of [...this.seats.values()]) {
+      s.client?.send({ t: "expired", why: "spent" });
+      this.drop(s);
+    }
+    this.changed();
   }
 
   /** One authoritative tick; the host calls this at TICK_HZ. */
@@ -327,7 +338,7 @@ export class Room {
     if (this.seats.size === 0) return;
     if (now - this.savedAt >= SAVE_EVERY) { this.savedAt = now; this.onSave(this.save()); }
     if (this.sim.end) {
-      if (now >= this.restartAt) this.reset();
+      if (now >= this.restartAt) { if (this.lastRound) this.close(); else this.reset(); }
       return;
     }
     // Exactly one input per tick, in order, so client prediction can replay the same steps.

@@ -1,7 +1,8 @@
 import { CRAWL, MATCH, WORM } from "../shared/config.ts";
 import { FORTRESS, H, W, angleDiff, clamp, dist, ground, isRock, nearest } from "../shared/map.ts";
 import { breakShield, damagePlayer, damageUnit, kill } from "./combat.ts";
-import type { Player, Sim } from "./state.ts";
+import type { Key } from "../shared/text.ts";
+import { who, type Player, type Sim } from "./state.ts";
 
 export const wormSurfaced = (sim: Sim) =>
   sim.worm.state === "breach" || sim.worm.state === "recover" || sim.worm.state === "ridden";
@@ -20,7 +21,7 @@ export function damageWorm(sim: Sim, amount: number) {
   sim.feed.push("Shai-Hulud is driven back into the deep");
 }
 
-function throwRiders(sim: Sim, why: string) {
+function throwRiders(sim: Sim, why: Key) {
   const w = sim.worm;
   if (w.riders.length === 0) return;
   for (const id of w.riders) {
@@ -49,7 +50,7 @@ export function tryHook(sim: Sim, p: Player): boolean {
   w.soloTime = 0;
   sim.feed.push(w.riders.length === 2
     ? "TWO RIDERS on Shai-Hulud. The Maker obeys!"
-    : `${p.name} has hooked Shai-Hulud. A second rider is needed!`);
+    : ["{0} has hooked Shai-Hulud. A second rider is needed!", who(p)]);
   return true;
 }
 
@@ -100,7 +101,7 @@ function bite(sim: Sim) {
       swallowed++;
       w.harvesters++;
       w.digestUntil = sim.time + WORM.digest;
-      sim.feed.push(`Shai-Hulud swallows a harvester with ${Math.round(u.load)} spice`);
+      sim.feed.push(["Shai-Hulud swallows a harvester with {0} spice", Math.round(u.load)]);
     } else if (u.kind === "ornithopter") {
       const pilot = u.pilot ? sim.player(u.pilot) : undefined;
       if (pilot) {
@@ -201,7 +202,7 @@ function stepRide(sim: Sim, dt: number, struggle: number) {
       p.vx = Math.cos(w.angle + 1.6 * Math.sign(p.balance)) * 220;
       p.vy = Math.sin(w.angle + 1.6 * Math.sign(p.balance)) * 220;
       w.riders = w.riders.filter((r) => r !== id);
-      sim.feed.push(`${p.name} is thrown off the Maker`);
+      sim.feed.push(["{0} is thrown off the Maker", who(p)]);
     }
   }
   if (w.riders.length === 0) {

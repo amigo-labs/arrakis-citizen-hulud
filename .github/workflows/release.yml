@@ -87,6 +87,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The current text, also when an old tag is built again.
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -104,4 +106,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           gh release upload "$TAG" --clobber dist/*
-          gh release edit "$TAG" --draft=false --latest --title "Arrakis ${TAG#v}"
+          # Which file is for whom, above the list of changes; replaced if it is already there.
+          gh release view "$TAG" --json body --jq .body | sed '/<!-- files -->/,/<!-- end of files -->/d' > changes.md
+          cat .github/release-files.md changes.md > notes.md
+          gh release edit "$TAG" --notes-file notes.md --draft=false --latest --title "Arrakis ${TAG#v}"

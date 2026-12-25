@@ -5,6 +5,7 @@
 import { availableParallelism } from "node:os";
 import { DT, SIZE } from "../src/shared/config.ts";
 import { Bots } from "../src/server/bots.ts";
+import { english } from "../src/shared/text.ts";
 import { Sim } from "../src/sim/state.ts";
 import { stepSim } from "../src/sim/step.ts";
 
@@ -16,7 +17,7 @@ function playMatch(seed: number, verbose: boolean) {
   while (!sim.end) {
     bots.step(sim);
     stepSim(sim, DT);
-    if (verbose) for (const f of sim.feed) console.log(sim.time.toFixed(0).padStart(5), f);
+    if (verbose) for (const f of sim.feed) console.log(sim.time.toFixed(0).padStart(5), english(f));
   }
   const total = (faction: string, key: "kills" | "ride") =>
     sim.players.filter((p) => p.faction === faction).reduce((s, p) => s + p.stats[key], 0);

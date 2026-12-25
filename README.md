@@ -1,16 +1,16 @@
 # Arrakis: Citizen Hulud
 
-![Shai-Hulud bursts out of the sand next to a Harkonnen outpost](docs/images/worm-breach.jpg)
+![Arrakis: Citizen Hulud](docs/images/logo.jpg)
 
 **One giant sandworm. Five Harkonnen. Six Fremen. One desert.** For 5 to 14 players; bots fill every empty place.
 
 Three sides fight over Arrakis, and none of them plays like the others: armoured soldiers with jetpacks, desert
 warriors who strike from hiding, and a single player who *is* the worm.
 
-### [▶ Play now in your browser](https://arrakis.amigo-labs.dev)
+### [Download for Windows, macOS and Linux](https://github.com/amigo-labs/arrakis-citizen-hulud/releases/latest) · [Try it in your browser](https://arrakis.amigo-labs.dev)
 
 Free, without an account. You need a computer with a keyboard and a mouse. Bots fill every empty place, so you can
-start alone at any time.
+start alone at any time. The game speaks English and German and follows the language of your browser or system.
 
 ## Choose your side
 
@@ -54,7 +54,7 @@ else has won when time runs out.
 
 A match lasts up to 25 minutes. If your connection drops, a bot holds your place for a minute until you are back.
 
-**With friends:** press **Create a private room** and send them the link or the five-letter code.
+**With friends:** open **Play with friends**, create a room and send them the link or the five-letter code.
 Choose there how many take part, from 5 (the worm, two Harkonnen, two Fremen) to 14 (the worm, six Harkonnen, seven
 Fremen). The goals adapt to the number, and the menu shows them.
 
@@ -72,7 +72,7 @@ Fremen). The goals adapt to the number, and the menu shows them.
 
 - **Ornithopter:** Space climbs, Shift descends, the mouse buttons fire, E bails out.
 - **Call your team:** C look here, V danger, X help me, B on my way.
-- **Everything else:** Tab scoreboard, Esc settings, M mute, H hide the lessons.
+- **Everything else:** Tab scoreboard, Esc settings (also the language), M mute, H hide the lessons.
 
 ## Classes
 
@@ -93,10 +93,10 @@ Fremen). The goals adapt to the number, and the menu shows them.
 | **Sayyadina** | healing | dust cloud that hides and heals friends |
 | **Dune Trapper** | explosive bolts, tripwires | quicksand that holds Harkonnen |
 
-## Prefer a program of its own?
+## Download
 
-The game is also available as a program for Windows, macOS and Linux, with its own window and full screen. It is the
-same game on the same servers, so you can play together with friends in the browser.
+The game is a program for Windows, macOS and Linux, with its own window and full screen. It plays together with friends
+in the browser, on the same servers.
 
 **[Download the latest version](https://github.com/amigo-labs/arrakis-citizen-hulud/releases/latest)**
 
@@ -109,6 +109,12 @@ same game on the same servers, so you can play together with friends in the brow
 The warnings appear because the programs are not signed with a paid certificate. F11 switches to full screen, F10 picks
 another server.
 
+## Servers
+
+The programs and the browser version use our online server. It is **for testing only**: its playing time per day is
+limited and shared by everyone, and the menu shows how much is left. When it is used up, the server is back at
+00:00 UTC. For regular evenings, [run your own server](docs/HOSTING.md); it takes one command.
+
 ## If something is wrong
 
 - **It stutters:** press Esc and set *Graphics* to *Medium* or *Low*.
@@ -116,6 +122,14 @@ another server.
 - **Something else, or an idea:** press Esc and choose **Give feedback**. The game is a beta, and every note helps.
 
 The game reports errors and frame rates automatically, without your name.
+
+## License
+
+Copyright (c) 2026 amigo-labs. The game is free and stays free: you may play, change and share it under the
+[GNU Affero General Public License 3.0](LICENSE). If you share a changed version or let others play it on your server,
+offer them its complete source code under the same license.
+
+This is an unofficial fan project, not affiliated with the owners of *Dune* or *Giants: Citizen Kabuto*.
 
 ---
 

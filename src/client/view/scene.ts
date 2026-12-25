@@ -7,9 +7,11 @@ import { Particles, type Spray } from "./particles.ts";
 import { Soldier, rehearse } from "./soldier.ts";
 import { buildLandmarks } from "./landmarks.ts";
 import { Prints, buildLitter } from "./litter.ts";
+import { DUST, softenShadows } from "./light.ts";
 import { EXPOSURE, Finish, uPost } from "./post.ts";
 import { coarsen, work } from "./kit.ts";
-import { SUN, U, buildSky, buildTerrain } from "./terrain.ts";
+import { relief } from "./relief.ts";
+import { SUN, U, buildSky, buildStorm, buildTerrain } from "./terrain.ts";
 import { WormMesh } from "./worm.ts";
 
 const FX_LIFE: Partial<Record<Fx["k"], number>> = {
@@ -38,7 +40,8 @@ export class Scene {
   private shots = new THREE.InstancedMesh(new THREE.SphereGeometry(1.5, 8, 6), new THREE.MeshLambertMaterial({ color: 0x2a1c14 }), 96);
   /** What the worm senses below ground instead of bodies. */
   private blips = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ depthTest: false }), 64);
-  private storm: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
+  private terrain = buildTerrain();
+  private storm = buildStorm();
   private lines: { a: THREE.Vector3; b: THREE.Vector3; until: number }[] = [];
   private marks: { fx: Fx; born: number; life: number }[] = [];
   private heat = new THREE.DataTexture(new Uint8Array(COLS * ROWS), COLS, ROWS, THREE.RedFormat);
@@ -58,6 +61,7 @@ export class Scene {
   level = 2;
 
   constructor(private canvas: HTMLCanvasElement) {
+    softenShadows();
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.gl.shadowMap.enabled = true;
     this.gl.toneMapping = THREE.ACESFilmicToneMapping;
@@ -70,13 +74,10 @@ export class Scene {
     this.scene.fog = this.fog;
     this.heat.magFilter = this.heat.minFilter = THREE.LinearFilter;
     U.uHeat.value = this.heat;
-    this.storm = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16), new THREE.MeshBasicMaterial({
-      color: 0xb0763e, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide,
-    }));
     for (const m of [this.tracers, this.shots, this.blips]) { m.count = 0; m.frustumCulled = false; }
     this.blips.renderOrder = 8;
     this.scene.add(
-      this.sky, this.sun, this.sun.target, this.ambient, this.blast, buildTerrain(), buildLandmarks(),
+      this.sky, this.sun, this.sun.target, this.ambient, this.blast, this.terrain.group, buildLandmarks(),
       this.worm.root, this.tracers, this.shots, this.blips, this.storm, this.particles.points, this.prints.mesh, this.litter,
     );
     this.scene.environment = this.reflections();
@@ -100,6 +101,8 @@ export class Scene {
     this.level = level;
     this.sun.castShadow = level > 0;
     const size = level === 2 ? 2048 : 1024;
+    this.sun.shadow.radius = level === 2 ? 14 : 1;
+    this.sun.shadow.normalBias = level === 2 ? 0.55 : 1.2;
     if (this.sun.shadow.mapSize.x !== size) {
       this.sun.shadow.mapSize.set(size, size);
       this.sun.shadow.map?.dispose();
@@ -107,8 +110,9 @@ export class Scene {
     }
     this.particles.scale = [0.4, 0.7, 1][level];
     this.litter.visible = level > 0;
+    this.terrain.carve(level > 0);
     uPost.value = level === 2 ? 1 : 0;
-    if (level === 2) this.finish ??= new Finish(this.gl, this.scene, this.camera);
+    if (level === 2) this.finish ??= new Finish(this.gl, this.scene, this.camera, this.sun, U.uSonar);
     U.uFine.value = level > 0 ? 1 : 0;
     this.resize();
   }
@@ -135,7 +139,7 @@ export class Scene {
     for (const m of this.machines.values()) this.scene.remove(m.root);
     for (const d of this.devices.values()) this.scene.remove(d);
     this.soldiers.clear(); this.machines.clear(); this.devices.clear(); this.speeds.clear(); this.trail.clear();
-    this.marks = []; this.lines = []; this.prints.clear();
+    this.marks = []; this.lines = []; this.prints.clear(); DUST.dense.fill(0);
     this.started = false;
   }
 
@@ -179,6 +183,7 @@ export class Scene {
           if (z - ground(f.x, f.y) < 25) this.prints.add(f.x, f.y, near, 62 * big, 62 * big, now, 45, true, 0.75);
           spray(f, z, { n: 16 * big, speed: 34 * big, up: 45 * big, life: 1.8, size: 11 * big, color: COLOR.smoke, grow: 14, alpha: 0.5 });
           this.light(f, z, COLOR.fire, 700 * big);
+          if (big > 1.5) this.cloud(f.x, f.y, 50 * big, 0.003);
           this.kick(7 * big * Math.max(0, 1 - near / 350));
           break;
         }
@@ -243,6 +248,7 @@ export class Scene {
     this.sense(s, dark);
     this.ground(s, now);
     this.weather(s, dt, sonar, now);
+    this.haze(s, dt);
     this.placeCamera(s, view, dt);
 
     this.blast.intensity *= Math.exp(-9 * dt);
@@ -280,6 +286,8 @@ export class Scene {
       old.x = p.x; old.y = p.y;
       this.speeds.set(p.id, old);
       m.update(p, dt, now, old.v, old.a);
+      // The rules know only smooth rock; the figure stands on the ledges that are drawn.
+      if (this.level && !p.air && p.z - ground(p.x, p.y) < 2) m.root.position.y += relief(p.x, p.y);
       coarsen(m.root, this.camera.position.distanceTo(m.root.position) > (this.level === 2 ? 190 : this.level ? 130 : 70));
       this.steps(p, now);
       m.root.visible = !dark;
@@ -342,6 +350,20 @@ export class Scene {
       }
     }
     for (const [id, g] of this.devices) if (!seen.has(id)) { this.scene.remove(g); this.devices.delete(id); }
+  }
+
+  /** Dust in the air that the sunlight falls through: two clouds from the latest big events, and the storm. */
+  private haze(s: Snapshot, dt: number) {
+    const w = s.worm, { at, dense } = DUST;
+    for (const i of [0, 1]) dense[i] *= Math.exp(-0.45 * dt);
+    if (w && (w.state === "breach" || w.state === "telegraph")) this.cloud(w.x, w.y, 135, 0.0042);
+    dense[2] += ((s.storm ? 0.0022 : 0) - dense[2]) * Math.min(1, dt * 2);
+    if (s.storm) at[2].set(s.storm.x, 40, s.storm.y, s.storm.r * 1.35);
+  }
+  private cloud(x: number, y: number, r: number, thick: number) {
+    const { at, dense } = DUST, near = [0, 1].find((i) => dense[i] > 0.0001 && Math.hypot(at[i].x - x, at[i].z - y) < 90) ?? (dense[0] <= dense[1] ? 0 : 1);
+    at[near].set(x, ground(x, y) + 25, y, r);
+    dense[near] = Math.max(dense[near], thick);
   }
 
   private wormDust(s: Snapshot, dt: number, own: boolean) {

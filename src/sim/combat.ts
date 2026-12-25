@@ -2,7 +2,8 @@ import {
   CLASSES, GADGET, GEAR, GENERATOR, MATCH, ORNI, REWIND_TICKS, SHIELD, STORM, WORM, type DamageType, type Weapon,
 } from "../shared/config.ts";
 import { angleDiff, clamp, dist, ground, isRock, traceWorld, type Vec2, type Vec3 } from "../shared/map.ts";
-import type { Player, Sim, Unit } from "./state.ts";
+import type { Value } from "../shared/text.ts";
+import { who, type Player, type Sim, type Unit } from "./state.ts";
 import { callHarvester } from "./economy.ts";
 import { leaveOrnithopter } from "./flight.ts";
 import { damageWorm, tryHook, wormSurfaced } from "./worm.ts";
@@ -69,7 +70,7 @@ export function breakShield(sim: Sim, p: Player, seconds: number) {
   p.shieldOffUntil = Math.max(p.shieldOffUntil, sim.time + seconds);
 }
 
-export function kill(sim: Sim, p: Player, attacker: Player | null, by?: string) {
+export function kill(sim: Sim, p: Player, attacker: Player | null, by?: Value) {
   if (!p.alive) return;
   p.alive = false;
   p.hp = 0;
@@ -82,7 +83,7 @@ export function kill(sim: Sim, p: Player, attacker: Player | null, by?: string) 
     sim.worm.riders = sim.worm.riders.filter((id) => id !== p.id);
   }
   if (attacker && attacker.faction !== p.faction) attacker.stats.kills++;
-  sim.feed.push(`${by ?? attacker?.name ?? "The desert"} ▸ ${p.name}`);
+  sim.feed.push(["{0} ▸ {1}", by ?? (attacker ? who(attacker) : ["The desert"]), who(p)]);
 }
 
 export function damageUnit(sim: Sim, u: Unit, amount: number, by: Player | null = null) {
@@ -98,7 +99,7 @@ export function damageUnit(sim: Sim, u: Unit, amount: number, by: Player | null 
     if (pilot) leaveOrnithopter(sim, pilot);
   }
   sim.units = sim.units.filter((o) => o !== u);
-  if (u.kind === "harvester") sim.feed.push(`Harvester destroyed: ${Math.round(u.load)} spice lost`);
+  if (u.kind === "harvester") sim.feed.push(["Harvester destroyed: {0} spice lost", Math.round(u.load)]);
   if (u.kind === "ornithopter") sim.feed.push("Ornithopter shot down");
   if (u.kind === "generator") {
     sim.generatorAt = sim.time + GENERATOR.rebuild;
@@ -106,7 +107,7 @@ export function damageUnit(sim: Sim, u: Unit, amount: number, by: Player | null 
   }
   if (u.kind === "outpost") {
     const left = sim.units.filter((o) => o.kind === "outpost").length;
-    sim.feed.push(`Command outpost destroyed. ${left} left`);
+    sim.feed.push(["Command outpost destroyed. {0} left", left]);
     if (left === 0) sim.finish("fremen", "The Jihad: all three Harkonnen command outposts lie in ruins.");
   }
 }

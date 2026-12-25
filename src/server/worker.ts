@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Faction } from "../shared/config.ts";
-import type { MatchRecord, Report, Stats } from "../shared/protocol.ts";
+import type { MatchRecord, QuickAnswer, Report, Stats } from "../shared/protocol.ts";
+import { Allowance, type Usage } from "./allowance.ts";
 import { api, json, sender, type Backend } from "./api.ts";
 import { CODE, Directory, type RoomInfo } from "./directory.ts";
 import { Reports, type ReportData } from "./reports.ts";
@@ -34,10 +35,10 @@ export default {
     if (pathname.startsWith("/api/")) return api(req, backend(env), sender(req.headers.get("cf-connecting-ip") ?? ""), env.ADMIN_KEY);
     const m = /^\/ws\/([A-Z]+)$/.exec(pathname);
     if (!m || !CODE.test(m[1])) return json({ error: "No such room." }, 404);
-    const size = await lobby(env).size(m[1]);
+    const { size, spent } = await lobby(env).enter(m[1]);
     if (!size) return json({ error: "No such room." }, 404);
     if (req.headers.get("upgrade") !== "websocket") return json({ error: "Expected a WebSocket." }, 426);
-    return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(new Request(`https://room/${m[1]}?size=${size}`, req));
+    return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(new Request(`https://room/${m[1]}?size=${size}${spent ? "&last" : ""}`, req));
   },
 } satisfies ExportedHandler<Env>;
 
@@ -46,6 +47,9 @@ export class RoomObject extends DurableObject<Env> {
   private room = new Room();
   private wake = drive(this.room);
   private code = "";
+  /** Since the last report to the lobby, which watches the daily allowance. */
+  private messages = 0;
+  private countedAt = 0;
   private upkeep: ReturnType<typeof setInterval> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -71,6 +75,7 @@ export class RoomObject extends DurableObject<Env> {
     const { pathname, searchParams } = new URL(req.url);
     this.code = pathname.slice(1);
     this.room.resize(Number(searchParams.get("size")));
+    this.room.lastRound = searchParams.has("last");
     const { 0: outside, 1: ws } = new WebSocketPair();
     ws.accept();
     const client: Client = {
@@ -78,6 +83,7 @@ export class RoomObject extends DurableObject<Env> {
       send: (msg) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); },
     };
     ws.addEventListener("message", (e) => {
+      this.messages++;
       if (typeof e.data !== "string") return;
       this.room.handle(client, e.data);
       this.wake();
@@ -88,13 +94,22 @@ export class RoomObject extends DurableObject<Env> {
     this.room.add(client);
     this.wake();
     // Runs only while someone is connected, so an empty room can be evicted.
+    if (!this.upkeep) this.countedAt = Date.now();
     this.upkeep ??= setInterval(() => {
       this.room.upkeep();
+      this.ctx.waitUntil(this.count());
       if (this.room.inUse) return;
       clearInterval(this.upkeep!);
       this.upkeep = null;
     }, 60_000);
     return new Response(null, { status: 101, webSocket: outside });
+  }
+
+  private async count() {
+    const { messages, countedAt } = this;
+    this.messages = 0;
+    this.countedAt = Date.now();
+    this.room.lastRound = await lobby(this.env).use(messages, (this.countedAt - countedAt) / 1000);
   }
 }
 
@@ -102,11 +117,13 @@ export class RoomObject extends DurableObject<Env> {
 export class LobbyObject extends DurableObject<Env> {
   private dir = new Directory();
   private inbox = new Reports();
+  private allowance = new Allowance();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       this.dir.loadStats(await ctx.storage.get<Stats>("stats"));
+      this.allowance.usage = (await ctx.storage.get<Usage>("usage")) ?? this.allowance.usage;
       this.inbox.data = (await ctx.storage.get<ReportData>("reports")) ?? this.inbox.data;
       for (const r of (await ctx.storage.get<RoomInfo[]>("rooms")) ?? []) this.dir.rooms.set(r.code, r);
     });
@@ -114,11 +131,31 @@ export class LobbyObject extends DurableObject<Env> {
   private saveRooms() {
     return this.ctx.storage.put("rooms", [...this.dir.rooms.values()].map(({ by: _, ...r }) => r));
   }
-  stats() { return this.dir.stats; }
+  /** Every call from outside is one request to the Worker, and a call to this object. */
+  private asked() { this.allowance.add(1); }
+  /** Takes down what a room has used and tells whether this has to be its last round. */
+  async use(messages: number, seconds: number) {
+    this.allowance.add(1, messages, seconds);
+    await this.ctx.storage.put("usage", this.allowance.usage);
+    return this.allowance.spent;
+  }
+  stats(): Stats { this.asked(); return { ...this.dir.stats, left: this.allowance.left }; }
   has(code: string) { return this.dir.has(code); }
-  size(code: string) { return this.dir.size(code); }
-  async create(by: string, size: number) { const a = this.dir.create(false, by, size); await this.saveRooms(); return a; }
-  async quick(faction: Faction, by: string, fresh: boolean) { const a = this.dir.quick(faction, by, fresh); await this.saveRooms(); return a; }
+  enter(code: string) { this.asked(); return { size: this.dir.size(code), spent: this.allowance.spent }; }
+  async create(by: string, size: number): Promise<QuickAnswer> {
+    this.asked();
+    if (this.allowance.spent) return { refused: "spent" };
+    const a = this.dir.create(false, by, size);
+    await this.saveRooms();
+    return a;
+  }
+  async quick(faction: Faction, by: string, fresh: boolean): Promise<QuickAnswer> {
+    this.asked();
+    if (this.allowance.spent) return { refused: "spent" };
+    const a = this.dir.quick(faction, by, fresh);
+    await this.saveRooms();
+    return a;
+  }
   reports() { return this.inbox.data; }
   async addReport(r: Report, by: string) {
     const ok = this.inbox.add(r, by);

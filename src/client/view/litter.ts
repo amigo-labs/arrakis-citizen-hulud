@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { H, W, ground, rockDepth } from "../../shared/map.ts";
+import { surface } from "./relief.ts";
 import { U } from "./terrain.ts";
 
 /** Fixed pseudo-random numbers, so everybody sees the same stones. */
@@ -11,7 +12,7 @@ function dice(seed: number) {
 const slope = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 function lay(o: THREE.Object3D, x: number, y: number, lift: number, turn: number) {
   slope.set(ground(x - 4, y) - ground(x + 4, y), 8, ground(x, y - 4) - ground(x, y + 4)).normalize();
-  o.position.set(x, ground(x, y) + lift, y);
+  o.position.set(x, surface(x, y) + lift, y);
   o.quaternion.setFromUnitVectors(UP, slope).multiply(new THREE.Quaternion().setFromAxisAngle(UP, turn));
 }
 

@@ -15,6 +15,18 @@ bun run balance 80  # bots play 80 matches, prints who wins
 [CLAUDE.md](../CLAUDE.md) lists all commands, the layout of the code and the rules for changes.
 [HOSTING.md](HOSTING.md) covers Docker and Cloudflare.
 
+## Languages
+
+English is written in the code itself, translations are in `src/shared/lang/`. The game takes the first language of the
+browser or system that it knows, else English; the settings can override it. Messages of the server travel as wording and
+values, so players with different languages can share a match.
+
+- **New text:** use `t("Harvesters {0} / {1}", a, b)` and add the same English text to `de.ts`. `bun run typecheck`
+  reports what is missing, `bun test` checks the values and the texts in `index.html`.
+- **New language:** a file like `de.ts` with the type `Record<Key, string>`, a line in both tables in
+  `src/client/lang.ts`, and the texts in `desktop/server.html`.
+- Titles use a font without umlauts. The test lists them.
+
 ## Desktop program
 
 `desktop/` is a small Electron window. It loads the game from the server it plays on, so it never has to be updated

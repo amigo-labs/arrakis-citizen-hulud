@@ -2,7 +2,7 @@ import { CRAWL, ECON, GADGET, GENERATOR, MATCH, NOISE, STORM } from "../shared/c
 import { CENTER, FORTRESS, FREIGHTER, H, OUTPOST_SITES, SIETCH, W, dist, ground, isRock, traceWorld } from "../shared/map.ts";
 import { canSee, damagePlayer, eye } from "./combat.ts";
 import { damageWorm, wormSurfaced } from "./worm.ts";
-import type { Field, Player, Sim, Unit } from "./state.ts";
+import { who, type Field, type Player, type Sim, type Unit } from "./state.ts";
 
 const harvesters = (sim: Sim) => sim.units.filter((u) => u.kind === "harvester");
 
@@ -72,7 +72,7 @@ function stepHarvester(sim: Sim, u: Unit, dt: number) {
     if (called || take <= 0 || u.load >= ECON.harvesterLoad - 0.01) {
       u.state = "evac";
       u.timer = ECON.evacTime;
-      sim.feed.push(`Carryall called for ${Math.round(u.load)} spice`);
+      sim.feed.push(["Carryall called for {0} spice", Math.round(u.load)]);
     }
     return;
   }
@@ -81,7 +81,7 @@ function stepHarvester(sim: Sim, u: Unit, dt: number) {
   if (u.timer <= 0) {
     sim.units = sim.units.filter((o) => o !== u);
     sim.quota += u.load;
-    sim.feed.push(`${Math.round(u.load)} spice lifted into orbit`);
+    sim.feed.push(["{0} spice lifted into orbit", Math.round(u.load)]);
     if (sim.quota >= sim.goals.quota) sim.finish("harkonnen", "The Quota is met: the spice flows to Giedi Prime.");
   }
 }
@@ -173,7 +173,7 @@ function stepSalvage(sim: Sim) {
     p.shieldOffUntil = 0;
   }
   sim.salvageAt = sim.time + ECON.salvageInterval;
-  sim.feed.push(`${p.name} looted the smuggler freighter`);
+  sim.feed.push(["{0} looted the smuggler freighter", who(p)]);
 }
 
 /** Harkonnen alternative win: plant a charge at the Sietch core, which Fremen can defuse. */
@@ -192,7 +192,7 @@ function stepSietch(sim: Sim, dt: number) {
     }
     if (p.faction === "fremen" && p.interactT >= MATCH.defuseTime) {
       sim.chargeAt = 0;
-      sim.feed.push(`${p.name} defused the charge`);
+      sim.feed.push(["{0} defused the charge", who(p)]);
       for (const o of sim.players) o.interactT = 0;
       break;
     }
