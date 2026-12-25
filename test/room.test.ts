@@ -3,7 +3,7 @@ import { CODE, Directory } from "../src/server/directory.ts";
 import type { MatchRecord, ServerMsg, Snapshot } from "../src/shared/protocol.ts";
 import { parse, Room, type Client } from "../src/server/room.ts";
 import { snapshotFor } from "../src/server/view.ts";
-import { moodOf } from "../src/client/music.ts";
+import { moodOf } from "../src/client/sound/music.ts";
 import { ground, SIETCH } from "../src/shared/map.ts";
 import { Sim } from "../src/sim/state.ts";
 import { SIZE, lineup, teams, validSize } from "../src/shared/config.ts";

@@ -77,4 +77,4 @@ The full design is in [GAME_DESIGN_AND_TECH_SPEC.md](GAME_DESIGN_AND_TECH_SPEC.m
 - The fortress generator is a target for Fremen: while it is down (90 s), Harkonnen shields do not recharge.
 - Harvesters are also dispatched automatically, so a match works without an engineer.
 - Harkonnen are told when an outpost comes under attack.
-- The soundtrack is synthesised and reacts only to what the player can perceive.
+- All sound is synthesised, nothing is downloaded. `sound/bank.ts` holds a recipe per sound, rendered once into buffers after the first click (about two seconds, in the background). `sound/music.ts` layers drums, horns, strings and choir by what goes on; `sound/audio.ts` places sounds in space, muffles, ducks and echoes. Both read only the player's own snapshot, so sound never reveals hidden information.

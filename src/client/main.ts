@@ -2,7 +2,7 @@ import { CLASSES, MATCH, ROSTER, SIZE, goals, teams, validSize, type ClassId, ty
 import { clamp, type Vec3 } from "../shared/map.ts";
 import { CALLS, emptyInput, type CallKind, type QuickAnswer, type ScoreRow, type ServerMsg, type Snapshot, type Stats } from "../shared/protocol.ts";
 import type { Key } from "../shared/text.ts";
-import { Audio } from "./audio.ts";
+import { Audio } from "./sound/audio.ts";
 import { Coach } from "./coach.ts";
 import { addFeed, showBoard, showChronicle, showStats, updateHud } from "./hud.ts";
 import { LANGUAGES, choose, known, read, setLanguage, t, translatePage } from "./lang.ts";
@@ -272,6 +272,7 @@ function receive(m: ServerMsg) {
     case "board": board = m.rows; if (!$("board").hidden) showBoard(board, myId); break;
     case "end":
       result = m.end.winner === timeline.latest?.you.faction ? "won" : "lost";
+      audio.finale(result === "won");
       showChronicle(m.end, m.restartIn, myId, m.last);
       // The form needs a mouse pointer, and there is nothing left to aim at.
       $("rate").append(feedback.form);
@@ -293,7 +294,7 @@ function receive(m: ServerMsg) {
       }
       scene.addFx(m.fx, now / 1000, m);
       if (m.vib) scene.setHeat(m.vib);
-      audio.update(m); audio.play(m.fx, m, view.yaw);
+      audio.update(m, view.yaw); audio.play(m.fx, m);
       updateHud(m, goals(size)); coach.update(m, now);
       if (m.you.faction === "harkonnen" && m.tick % 4 === 0) overlay.map($<HTMLCanvasElement>("map"), m, view.yaw);
       break;
@@ -307,6 +308,12 @@ audio.volume = clamp(Number(store.get("volume", "0.7")), 0, 1);
 scene.setLevel(quality === "auto" ? 2 : clamp(Number(quality) || 0, 0, 2));
 $<HTMLInputElement>("sens").value = String(sensitivity);
 $<HTMLInputElement>("volume").value = String(audio.volume);
+audio.music = clamp(Number(store.get("music", "0.8")), 0, 1);
+$<HTMLInputElement>("music").value = String(audio.music);
+$("music").oninput = (e) => { audio.music = Number((e.target as HTMLInputElement).value); store.set("music", String(audio.music)); };
+// Browsers allow sound only after the first click or key; then the menu gets its theme.
+for (const e of ["pointerdown", "keydown"]) window.addEventListener(e, () => { audio.start(); }, { once: true });
+document.addEventListener("visibilitychange", () => { if (!document.hidden || !myId) audio.rest(document.hidden); });
 $<HTMLSelectElement>("quality").value = quality;
 $("sens").oninput = (e) => { sensitivity = Number((e.target as HTMLInputElement).value); store.set("sens", String(sensitivity)); };
 $("volume").oninput = (e) => { audio.volume = Number((e.target as HTMLInputElement).value); store.set("volume", String(audio.volume)); };
@@ -451,7 +458,7 @@ function frame() {
   before = now;
   pump(now);
   shown = myId ? timeline.at(now) : null;
-  if (!shown) { scene.idle(now / 1000, dt, faction === "worm" ? "worm" : cls); if (myId) overlay.clear(); return; }
+  if (!shown) { if (!myId) audio.idle(); scene.idle(now / 1000, dt, faction === "worm" ? "worm" : cls); if (myId) overlay.clear(); return; }
   prediction.apply(shown, now, dt);
   scene.draw(shown, view, now / 1000, dt);
   if (shown.you.faction !== "worm") aim = scene.aimPoint(shown, view);
