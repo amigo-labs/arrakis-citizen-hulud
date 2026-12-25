@@ -39,7 +39,7 @@ const CALL_MAX = 4;
 const LOOKING = 1_200_000;
 
 /**
- * One match with 5 to 14 slots. Bots hold every slot until a human takes it over. No runtime-specific APIs in here:
+ * One match with 5 to 15 slots. Bots hold every slot until a human takes it over. No runtime-specific APIs in here:
  * the same class runs inside the Bun server and inside a Cloudflare Durable Object.
  */
 export class Room {

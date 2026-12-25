@@ -1,6 +1,6 @@
 /**
  * Runs headless bot-only matches and prints who wins and how, spread over the CPU cores.
- * Usage: bun run balance [matches] [--size=5..14]     event log of the match with seed N: bun run balance N -v
+ * Usage: bun run balance [matches] [--size=5..15]     event log of the match with seed N: bun run balance N -v
  */
 import { availableParallelism } from "node:os";
 import { DT, SIZE } from "../src/shared/config.ts";

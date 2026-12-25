@@ -12,7 +12,7 @@ export const TICK_HZ = 20;
 export const DT = 1 / TICK_HZ;
 
 /** Participants per match, bots included. Public matches always have the standard size. */
-export const SIZE = { min: 5, standard: 12, max: 14 };
+export const SIZE = { min: 5, standard: 12, max: 15 };
 
 /** One worm; the rest is split evenly, with the odd one going to the Fremen. */
 export const teams = (size: number): Record<Faction, number> =>
@@ -42,6 +42,7 @@ const GOALS: Record<number, Goals> = {
   12: goal(11_300, 10_000, 15, 2, 8),
   13: goal(7000, 11_000, 14, 2, 11),
   14: goal(11_000, 11_500, 14, 2, 9),
+  15: goal(10_000, 11_000, 14, 2, 9),
 };
 export const goals = (size: number): Goals => GOALS[size] ?? GOALS[SIZE.standard];
 
