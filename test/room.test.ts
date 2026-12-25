@@ -4,7 +4,7 @@ import type { MatchRecord, ServerMsg, Snapshot } from "../src/shared/protocol.ts
 import { parse, Room, type Client } from "../src/server/room.ts";
 import { snapshotFor } from "../src/server/view.ts";
 import { moodOf } from "../src/client/sound/music.ts";
-import { ground, SIETCH } from "../src/shared/map.ts";
+import { ground, H, SIETCH, W } from "../src/shared/map.ts";
 import { Sim } from "../src/sim/state.ts";
 import { SIZE, lineup, teams, validSize } from "../src/shared/config.ts";
 
@@ -63,6 +63,44 @@ describe("room", () => {
     expect(teams(15)).toEqual({ harkonnen: 7, fremen: 7, worm: 1 });
     expect(lineup("harkonnen", 15).length).toBe(7);
     expect(["4", "16", "x", null, "7", 15].map(validSize)).toEqual([12, 12, 12, 12, 7, 15]);
+  });
+  test("without bots empty places stay empty, only the worm plays by itself", () => {
+    let now = 1000;
+    const room = new Room(() => now);
+    const run = (ticks: number) => { for (let i = 0; i < ticks; i++) { now += 50; room.tick(); } };
+    room.resize(7, false);
+    const a = join(room, "harkonnen"), b = join(room, "fremen"), body = room.sim.player(b.playerId)!;
+    expect(a.last("lobby")).toMatchObject({ bots: false, humans: 2, free: { harkonnen: 2, fremen: 2, worm: 1 } });
+    run(400);
+    const present = () => room.sim.players.filter((p) => p.alive).map((p) => p.id).sort();
+    const worm = room.sim.players.find((p) => p.faction === "worm")!;
+    expect(room.sim.board().map((r) => r.id).sort()).toEqual([a.playerId, b.playerId, worm.id].sort());
+    for (const id of present()) expect([a.playerId, b.playerId, worm.id]).toContain(id);
+    expect(Math.hypot(room.sim.worm.x - W / 2, room.sim.worm.y - H / 2 - 100)).toBeGreaterThan(50);
+
+    // A lost connection leaves the body standing for a minute, also across a restart of the server.
+    room.sim.spawn(body);
+    const { x, y } = body;
+    room.remove(b);
+    run(20);
+    expect(body).toMatchObject({ alive: true, x, y });
+    const next = new Room(() => now);
+    expect(next.load(room.save())).toBe(true);
+    expect(next.filled).toBe(false);
+    expect(next.sim.player(b.playerId)!.alive).toBe(true);
+    run(1300);
+    expect(body).toMatchObject({ alive: false, out: true });
+    expect(room.free().fremen).toBe(3);
+
+    // Whoever leaves is gone at once, and the next round starts without bots as well.
+    const c = join(room, "fremen");
+    run(300);
+    expect(room.sim.player(c.playerId)!.out).toBe(false);
+    room.handle(c, '{"t":"leave"}');
+    room.sim.finish("worm", "The desert has taken its tribute.");
+    run(500);
+    expect(room.sim.end).toBeNull();
+    expect(room.sim.players.filter((p) => !p.out && p.faction !== "worm").map((p) => p.id)).toEqual([a.playerId]);
   });
   test("a dropped player keeps the seat for a minute and can resume", () => {
     let now = 1000;
@@ -204,6 +242,8 @@ describe("directory", () => {
   test("knows the size of a room, however many places are taken", () => {
     const d = new Directory(), c = code(d.create(false, "", 7));
     expect(d.size(c)).toBe(7);
+    expect(d.bots(c)).toBe(true);
+    expect(d.bots(code(d.create(false, "", 7, false)))).toBe(false);
     d.report(c, { harkonnen: 1, fremen: 3, worm: 0 }, 3);
     expect(d.size(c)).toBe(7);
     expect(d.size(code(d.quick("worm")))).toBe(12);

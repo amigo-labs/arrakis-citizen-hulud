@@ -3,6 +3,8 @@ import type { MatchRecord, QuickAnswer, Stats } from "../shared/protocol.ts";
 
 export interface RoomInfo {
   code: string; open: boolean; free: Record<Faction, number>; humans: number; seen: number;
+  /** False: empty places stay empty. */
+  bots?: boolean;
   /** Someone has been inside. */
   used?: boolean;
   /** Who opened it; kept in memory only. */
@@ -35,7 +37,7 @@ export class Directory {
     for (const [code, r] of this.rooms) if (this.now() - r.seen > (r.used ? 600_000 : UNUSED)) this.rooms.delete(code);
   }
 
-  create(open: boolean, by = "", size = SIZE.standard): { code: string } | { refused: "full" | "many" } {
+  create(open: boolean, by = "", size = SIZE.standard, bots = true): { code: string } | { refused: "full" | "many" } {
     this.sweep();
     if (by && [...this.rooms.values()].filter((r) => r.by === by).length >= PER_PERSON) return { refused: "many" };
     if (this.rooms.size >= this.limit) return { refused: "full" };
@@ -43,7 +45,7 @@ export class Directory {
     do {
       code = Array.from(crypto.getRandomValues(new Uint32Array(5)), (n) => LETTERS[n % LETTERS.length]).join("");
     } while (this.rooms.has(code));
-    this.rooms.set(code, { code, open, free: teams(size), humans: 0, seen: this.now(), by });
+    this.rooms.set(code, { code, open, free: teams(size), humans: 0, seen: this.now(), by, bots });
     return { code };
   }
 
@@ -73,10 +75,13 @@ export class Directory {
     return r ? Object.values(r.free).reduce((a, b) => a + b, r.humans) : 0;
   }
 
-  report(code: string, free: Record<Faction, number>, humans: number) {
+  /** Do bots play the empty places of this room? */
+  bots(code: string): boolean { return this.rooms.get(code)?.bots !== false; }
+
+  report(code: string, free: Record<Faction, number>, humans: number, bots = true) {
     let r = this.rooms.get(code);
     // Still in use although it was forgotten here: list it again, as a private room.
-    if (!r) this.rooms.set(code, (r = { code, open: false, free, humans, seen: 0 }));
+    if (!r) this.rooms.set(code, (r = { code, open: false, free, humans, seen: 0, bots }));
     r.used = true;
     r.free = free;
     r.humans = humans;

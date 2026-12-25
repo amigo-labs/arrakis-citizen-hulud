@@ -32,11 +32,11 @@ function saveReports() {
     .catch((e) => console.error("Could not save the reports:", e.message));
 }
 
-function roomFor(code: string, size?: number) {
+function roomFor(code: string, size?: number, bots?: boolean) {
   let r = rooms.get(code);
   if (!r) {
-    const room = new Room(Date.now, size);
-    room.onChange = () => directory.report(code, room.free(), room.humans);
+    const room = new Room(Date.now, size, bots);
+    room.onChange = () => directory.report(code, room.free(), room.humans, room.filled);
     room.onRecord = (m) => {
       directory.record(m);
       mkdir(dataDir, { recursive: true }).then(() => appendFile(log, JSON.stringify(m) + "\n"))
@@ -86,7 +86,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
 const host: Backend = {
   stats: () => directory.stats,
   has: (code) => directory.has(code),
-  create: (by, size) => directory.create(false, by, size),
+  create: (by, size, bots) => directory.create(false, by, size, bots),
   quick: (faction, by, fresh) => directory.quick(faction, by, fresh),
   report: (r, by) => { const ok = reports.add(r, by); if (ok) saveReports(); return ok; },
   reports: () => reports.data,
@@ -128,7 +128,7 @@ const server = Bun.serve<{ code: string; client?: Client }>({
         },
       };
       ws.data.client = client;
-      roomFor(ws.data.code, directory.size(ws.data.code) || undefined).room.add(client);
+      roomFor(ws.data.code, directory.size(ws.data.code) || undefined, directory.bots(ws.data.code)).room.add(client);
     },
     message(ws, data) {
       const { room, wake } = roomFor(ws.data.code);

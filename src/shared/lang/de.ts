@@ -113,6 +113,10 @@ export const de = {
   "Steer with the mouse or A/D. Hunt the rings, stay clear of red rock. Dive with Space to build momentum and reach flyers.":
     "Lenke mit der Maus oder A/D. Jage die Ringe, meide roten Fels. Tauche mit der Leertaste ab, um Schwung zu holen und Flieger zu erreichen.",
   "Empty places are played by bots.": "Freie Plätze übernehmen Bots.",
+  "Bots play the empty places": "Bots spielen die freien Plätze",
+  "Share the link with your friends.": "Schick den Link deinen Freunden.",
+  "Share the link with your friends. Empty places stay empty here; only the worm plays by itself until someone takes it.":
+    "Schick den Link deinen Freunden. Freie Plätze bleiben hier leer; nur der Wurm spielt von selbst, bis ihn jemand übernimmt.",
   "Share the link with your friends. Empty places are played by bots.": "Schick den Link deinen Freunden. Freie Plätze übernehmen Bots.",
   "The server does not answer. Please try again.": "Der Server antwortet nicht. Bitte versuch es noch einmal.",
   "A room code has five letters.": "Ein Raumcode hat fünf Buchstaben.",
@@ -125,7 +129,7 @@ export const de = {
   "Link copied.": "Link kopiert.",
   "Copy this link: {0}": "Kopiere diesen Link: {0}",
   "Connection lost. Reconnecting…": "Verbindung verloren. Verbinde neu…",
-  "Connection lost. A bot holds your place. Reconnecting…": "Verbindung verloren. Ein Bot hält deinen Platz. Verbinde neu…",
+  "Connection lost. Your place is kept. Reconnecting…": "Verbindung verloren. Dein Platz bleibt reserviert. Verbinde neu…",
   "Returning to your match…": "Zurück in dein Match…",
   "You were away for a while, so your place is free again.": "Du warst eine Weile weg, deshalb ist dein Platz wieder frei.",
   "This match continues in another tab.": "Dieses Match läuft in einem anderen Tab weiter.",
