@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/amigo-labs/arrakis-citizen-hulud/compare/v0.3.0...v0.4.0) (2026-12-25)
+
+
+### Features
+
+* private rooms can do without bots: empty places stay empty, and only the worm plays by itself until someone takes it ([#13](https://github.com/amigo-labs/arrakis-citizen-hulud/issues/13)) ([cab7538](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/cab75385e75b2e8cbd2e5638947d3447630057c3))
+
 ## [0.3.0](https://github.com/amigo-labs/arrakis-citizen-hulud/compare/v0.2.0...v0.3.0) (2026-12-25)
 
 
