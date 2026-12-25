@@ -117,6 +117,14 @@ another server.
 
 The game reports errors and frame rates automatically, without your name.
 
+## License
+
+Copyright (c) 2026 amigo-labs. The game is free and stays free: you may play, change and share it under the
+[GNU Affero General Public License 3.0](LICENSE). If you share a changed version or let others play it on your server,
+offer them its complete source code under the same license.
+
+This is an unofficial fan project, not affiliated with the owners of *Dune* or *Giants: Citizen Kabuto*.
+
 ---
 
 [What's new](https://github.com/amigo-labs/arrakis-citizen-hulud/releases) · [Run your own server](docs/HOSTING.md) ·

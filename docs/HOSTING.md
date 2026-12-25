@@ -25,6 +25,11 @@ Players open `http://<address of the server>:3000` in the browser, or press F10 
 | `ADMIN_KEY` | | opens the beta reports, see below |
 | `TRUST_PROXY` | | `1` behind a reverse proxy that sets `X-Forwarded-For`; needed for limits per person |
 
+## Changed versions
+
+The game is under the [AGPL-3.0](../LICENSE). Whoever runs a changed version for others has to offer them its source
+code: publish it, and let the *Source code* link in the menu (`src/client/index.html`) point there.
+
 ## Cloudflare Workers
 
 `wrangler.jsonc` is ready: every room is a Durable Object, and a small lobby object knows

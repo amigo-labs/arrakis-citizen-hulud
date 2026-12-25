@@ -6,6 +6,7 @@
   "author": "amigo-labs",
   "homepage": "https://arrakis.amigo-labs.dev",
   "private": true,
+  "license": "AGPL-3.0-only",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
@@ -19,6 +20,12 @@
       "main.cjs",
       "address.cjs",
       "server.html"
+    ],
+    "extraResources": [
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE-Arrakis.txt"
+      }
     ],
     "artifactName": "arrakis-${os}-${arch}.${ext}",
     "directories": {
