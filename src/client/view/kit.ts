@@ -1,0 +1,200 @@
+import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { ground } from "../../shared/map.ts";
+import { U } from "./terrain.ts";
+
+export type V3 = [number, number, number];
+
+/** How a surface looks: colour, roughness, metalness, glow, and one of cloth sway or panel seams of the given size. */
+export interface Look { c: number; r?: number; m?: number; glow?: number; sway?: number; panel?: number }
+
+/** Small things get by with fewer triangles. */
+const spheres = ([[8, 6], [12, 9], [20, 14]] as const).map(([w, h]) => new THREE.SphereGeometry(1, w, h));
+const rounded = new Map<string, THREE.BufferGeometry>();
+const UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Collects many small shapes and bakes them into one geometry with one material, so a richly detailed model costs
+ * a single draw call per moving part. Models look along +x, y is up, +z is their right side.
+ */
+export class Kit {
+  private parts: THREE.BufferGeometry[] = [];
+
+  add(geo: THREE.BufferGeometry, look: Look, at: V3 = [0, 0, 0], turn: V3 = [0, 0, 0], size: V3 = [1, 1, 1]) {
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...turn)), new THREE.Vector3(...size));
+    return this.put(geo, look, m);
+  }
+
+  private put(geo: THREE.BufferGeometry, look: Look, m: THREE.Matrix4) {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    for (const name of Object.keys(g.attributes)) if (name !== "position" && name !== "normal") g.deleteAttribute(name);
+    g.clearGroups();
+    g.applyMatrix4(m);
+    const n = g.attributes.position.count, c = new THREE.Color(look.c);
+    const color = new Float32Array(n * 3), surf = new Float32Array(n * 4);
+    const s = [look.r ?? 0.7, look.m ?? 0, look.glow ?? 0, look.panel ? -look.panel : 0];
+    g.computeBoundingBox();
+    const { min, max } = g.boundingBox!;
+    for (let i = 0; i < n; i++) {
+      color.set([c.r, c.g, c.b], i * 3);
+      // Cloth hangs still at its upper edge and moves most at its hem.
+      if (look.sway) s[3] = look.sway * ((max.y - g.attributes.position.getY(i)) / Math.max(0.01, max.y - min.y));
+      surf.set(s, i * 4);
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(color, 3));
+    g.setAttribute("surf", new THREE.BufferAttribute(surf, 4));
+    this.parts.push(g);
+    return this;
+  }
+
+  /** Box with softened edges; `soft` is the edge radius. */
+  box(look: Look, size: V3, at: V3, turn?: V3, soft = Math.min(...size) * 0.22) {
+    const key = [...size, soft].join();
+    let g = rounded.get(key);
+    if (!g) rounded.set(key, (g = new RoundedBoxGeometry(...size, Math.min(...size) < 1.2 ? 1 : 2, soft)));
+    return this.add(g, look, at, turn);
+  }
+  ball(look: Look, size: V3 | number, at: V3, turn?: V3) {
+    const s: V3 = typeof size === "number" ? [size, size, size] : size, big = Math.max(...s);
+    return this.add(spheres[big < 0.6 ? 0 : big < 1.6 ? 1 : 2], look, at, turn, s);
+  }
+  /** Upright cylinder or cone. */
+  tube(look: Look, top: number, bottom: number, height: number, at: V3, turn?: V3, sides = Math.max(top, bottom) < 0.5 ? 8 : 16) {
+    return this.add(new THREE.CylinderGeometry(top, bottom, height, sides), look, at, turn);
+  }
+  /** Ring around the y axis; a partial arc is centred on +x when `from` is half of it. */
+  ring(look: Look, radius: number, thick: number, at: V3, turn: V3 = [0, 0, 0], size: V3 = [1, 1, 1], arc = Math.PI * 2, from = 0) {
+    const g = new THREE.TorusGeometry(radius, thick, thick < 0.25 ? 5 : 7, radius < 2.5 ? 18 : 32, arc);
+    g.rotateX(Math.PI / 2).rotateY(from);
+    return this.add(g, look, at, turn, size);
+  }
+  /** Tapered limb between two points with rounded ends. */
+  limb(look: Look, a: V3, b: V3, ra: number, rb = ra, sides = ra < 0.4 ? 7 : 11) {
+    const from = new THREE.Vector3(...a), to = new THREE.Vector3(...b), d = to.clone().sub(from), len = d.length();
+    const m = new THREE.Matrix4().compose(from.clone().addScaledVector(d, 0.5), new THREE.Quaternion().setFromUnitVectors(UP, d.normalize()), new THREE.Vector3(1, 1, 1));
+    this.put(new THREE.CylinderGeometry(rb, ra, len, sides, 1, true), look, m);
+    return this.ball(look, ra, a).ball(look, rb, b);
+  }
+  /** Bent pipe or hose through several points. */
+  hose(look: Look, radius: number, points: V3[]) {
+    const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+    return this.add(new THREE.TubeGeometry(curve, points.length * 3, radius, radius < 0.3 ? 5 : 8), look);
+  }
+  /** Turned shape: outline as [radius, height] pairs from bottom to top. */
+  lathe(look: Look, outline: [number, number][], at: V3, turn?: V3, size?: V3, sides = 24, from = 0, arc = Math.PI * 2) {
+    return this.add(new THREE.LatheGeometry(outline.map(([r, h]) => new THREE.Vector2(r, h)), sides, from, arc), look, at, turn, size);
+  }
+  /** Flat outline in the x-y plane, thickened along z. */
+  plate(look: Look, outline: [number, number][], thick: number, at: V3, turn?: V3) {
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), { depth: thick, bevelEnabled: true, bevelSize: thick * 0.25, bevelThickness: thick * 0.25, bevelSegments: 1 });
+    g.translate(0, 0, -thick / 2);
+    return this.add(g, look, at, turn);
+  }
+  /** The same on the left (-1) and on the right (1). */
+  both(build: (side: number) => void) { build(-1); build(1); return this; }
+
+  geometry(): THREE.BufferGeometry {
+    const g = mergeGeometries(this.parts);
+    for (const p of this.parts) p.dispose();
+    this.parts = [];
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+/** The one material of all models: vertex colours plus procedural wear, dust, seams, glow and wind. */
+export const finish = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide });
+finish.customProgramCacheKey = () => "kit";
+finish.onBeforeCompile = (s) => {
+  s.uniforms.uTime = U.uTime;
+  s.uniforms.uFine = U.uFine;
+  s.vertexShader = s.vertexShader
+    .replace("#include <common>", `#include <common>
+      attribute vec4 surf; uniform float uTime;
+      varying vec4 vS; varying vec3 vO, vON;`)
+    .replace("#include <begin_vertex>", `#include <begin_vertex>
+      vS = surf; vO = position; vON = normal;
+      if (surf.w > 0.0) {
+        float gust = uTime * 4.3 + position.y * 0.55 + modelMatrix[3].x * 0.1;
+        transformed.x += (sin(gust) + 0.5 * sin(gust * 2.3 + position.z)) * 0.5 * surf.w;
+        transformed.z += sin(gust * 1.4 + position.x) * 0.4 * surf.w;
+      }`);
+  s.fragmentShader = s.fragmentShader
+    .replace("#include <common>", `#include <common>
+      uniform float uFine; varying vec4 vS; varying vec3 vO, vON;
+      float h3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+      float n3(vec3 p) {
+        vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + 1.0), f.x), f.y), f.z);
+      }`)
+    .replace("#include <color_fragment>", `#include <color_fragment>
+      float cell = max(1.0, -vS.w);
+      float coarse = 0.5, fine = 0.5;
+      if (uFine > 0.5) { coarse = n3(vO * (vS.w < 0.0 ? 0.16 : 0.55) + 11.0); fine = n3(vO * (vS.w < 0.0 ? 0.9 : 3.1)); }
+      float wear = coarse * 0.6 + fine * 0.4, solid = 1.0 - step(0.01, vS.z);
+      float seam = 1.0;
+      diffuseColor.rgb *= mix(1.0, 0.72 + 0.56 * wear, solid);
+      if (vS.w < 0.0) {
+        vec3 a = abs(vON);
+        vec2 q = (a.y > a.x && a.y > a.z ? vO.xz : a.x > a.z ? vO.zy : vO.xy) / vec2(cell * 1.45, cell);
+        vec2 e = min(fract(q), 1.0 - fract(q)) * vec2(cell * 1.45, cell);
+        float w = max(0.12, fwidth(vO.x) + fwidth(vO.y) + fwidth(vO.z));
+        seam = smoothstep(0.05, 0.05 + w, min(e.x, e.y));
+        diffuseColor.rgb *= (0.88 + 0.24 * h3(vec3(floor(q), 7.0))) * mix(0.45, 1.0, seam);
+      }
+      // Wind-blown sand settles on everything that faces up.
+      float dust = smoothstep(0.35, 0.95, vON.y) * smoothstep(0.35, 0.75, wear) * 0.42 * solid;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.33, 0.15), dust);`)
+    .replace("#include <roughnessmap_fragment>", "float roughnessFactor = clamp(vS.x + (wear - 0.5) * 0.35 + dust, 0.08, 1.0);")
+    .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vS.y * (1.0 - dust);")
+    .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance += diffuseColor.rgb * vS.z;");
+};
+
+const cache = new Map<string, THREE.BufferGeometry>();
+
+/** Mesh from a kit that is baked once and shared by everything built under the same name. */
+export function mesh(to: THREE.Object3D, name: string, build: (k: Kit) => void): THREE.Mesh {
+  let g = cache.get(name);
+  if (!g) { const k = new Kit(); build(k); cache.set(name, (g = k.geometry())); }
+  const m = new THREE.Mesh(g, finish);
+  m.userData.solid = finish;
+  m.castShadow = m.receiveShadow = true;
+  to.add(m);
+  return m;
+}
+
+export function pivot(to: THREE.Object3D, x: number, y: number, z: number) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  to.add(g);
+  return g;
+}
+
+const BLOB = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
+const SHADE = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8,
+  vertexShader: "varying vec2 q; void main() { q = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+  fragmentShader: "varying vec2 q; void main() { float k = 1.0 - min(1.0, length(q)); gl_FragColor = vec4(0.09, 0.035, 0.012, 0.6 * k * k * (3.0 - 2.0 * k)); }",
+});
+const slope = new THREE.Vector3();
+
+/** Soft shade where something touches the sand. It ties figures to the ground, even with shadows switched off. */
+export function contact(to: THREE.Object3D, radius: number): THREE.Mesh {
+  const m = new THREE.Mesh(BLOB, SHADE);
+  m.scale.set(radius, 1, radius);
+  m.renderOrder = 1;
+  to.add(m);
+  return m;
+}
+/** Lays the shade on the slope below its owner; it fades out by shrinking as the owner rises. */
+export function settle(m: THREE.Mesh, x: number, y: number, z: number, radius: number) {
+  const g = ground(x, y), k = 1 - (z - g) / 60;
+  m.visible = k > 0.1;
+  if (!m.visible) return;
+  slope.set(ground(x - 5, y) - ground(x + 5, y), 10, ground(x, y - 5) - ground(x, y + 5)).normalize();
+  m.quaternion.setFromUnitVectors(UP, slope);
+  m.position.y = g - z + 0.5;
+  m.scale.set(radius * k, 1, radius * k);
+}

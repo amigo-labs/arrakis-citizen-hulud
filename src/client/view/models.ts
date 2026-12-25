@@ -1,158 +1,150 @@
 import * as THREE from "three";
-import type { ClassId, Faction } from "../../shared/config.ts";
-import type { DeviceKind, PlayerView, UnitKind, UnitView } from "../../shared/protocol.ts";
+import type { DeviceKind, UnitKind, UnitView } from "../../shared/protocol.ts";
+import { contact, mesh, pivot, settle, type Kit, type Look } from "./kit.ts";
 
-const mats = new Map<number, THREE.MeshLambertMaterial>();
-const mat = (color: number) => {
-  let m = mats.get(color);
-  if (!m) mats.set(color, (m = new THREE.MeshLambertMaterial({ color })));
-  return m;
-};
-const glow = (color: number) => new THREE.MeshBasicMaterial({ color });
-const box = new THREE.BoxGeometry(1, 1, 1);
-const ball = new THREE.SphereGeometry(1, 12, 8);
-const tube = new THREE.CylinderGeometry(1, 1, 1, 10);
-const hex = new THREE.CylinderGeometry(1, 1, 1, 6);
-const cone = new THREE.ConeGeometry(1, 1, 9, 1, true);
+const X = Math.PI / 2;
+const HULL: Look = { c: 0x5a5f66, r: 0.5, m: 0.65, panel: 7 }, PLATE: Look = { c: 0x7d828a, r: 0.45, m: 0.65, panel: 5 };
+const DARK: Look = { c: 0x26282c, r: 0.55, m: 0.6 }, STEEL: Look = { c: 0x8b9097, r: 0.35, m: 0.9 }, RUST: Look = { c: 0x80401f, r: 0.85, m: 0.35 };
+const RUBBER: Look = { c: 0x18191b, r: 0.9 }, HAZARD: Look = { c: 0xb97714, r: 0.6, m: 0.2 }, BRASS: Look = { c: 0xa57c34, r: 0.4, m: 0.9 };
+const LIGHT: Look = { c: 0xff6a08, glow: 0.9 }, WINDOW: Look = { c: 0xff6408, glow: 0.7 }, RED: Look = { c: 0xff1204, glow: 0.8 }, BLUE: Look = { c: 0x1878ff, glow: 1 };
+const GLASS: Look = { c: 0x24485a, r: 0.08, m: 0.7 }, SPICE: Look = { c: 0x9a3208, r: 1 };
 
-/** Adds a scaled primitive. Models look along +x, y is up. */
-function part(to: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, size: [number, number, number], at: [number, number, number]) {
-  const p = new THREE.Mesh(geo, m);
-  p.scale.set(...size); p.position.set(...at);
-  p.castShadow = true;
-  to.add(p);
-  return p;
+/** Railing along x between two ends. */
+function rail(k: Kit, x0: number, x1: number, y: number, z: number, posts = 5) {
+  for (let i = 0; i < posts; i++) k.tube(STEEL, 0.22, 0.22, 4, [x0 + ((x1 - x0) * i) / (posts - 1), y + 2, z], [0, 0, 0], 6);
+  for (const h of [2, 4]) k.tube(STEEL, 0.22, 0.22, x1 - x0, [(x0 + x1) / 2, y + h, z], [0, 0, X], 6);
 }
-function pivot(to: THREE.Object3D, x: number, y: number, z: number) {
-  const g = new THREE.Group();
-  g.position.set(x, y, z);
-  to.add(g);
-  return g;
+/** Caterpillar track along x, with road wheels and grousers. */
+function track(k: Kit, x: number, z: number, length: number, height: number, width: number) {
+  const r = height / 2, half = length / 2 - r, side = Math.sign(z) || 1;
+  k.box(DARK, [length - r, height * 0.62, width * 0.72], [x, r, z], [0, 0, 0], 1);
+  const step = 3.1, round = Math.PI * r, total = 4 * half + 2 * round;
+  for (let d = 0; d < total; d += step) {
+    let px: number, py: number, a: number;
+    if (d < 2 * half) { px = -half + d; py = height; a = 0; }
+    else if (d < 2 * half + round) { a = -(d - 2 * half) / r; px = half - Math.sin(a) * r; py = r + Math.cos(a) * r; }
+    else if (d < 4 * half + round) { px = half - (d - 2 * half - round); py = 0; a = 0; }
+    else { a = Math.PI - (d - 4 * half - round) / r; px = -half - Math.abs(Math.sin(a)) * r; py = r + Math.cos(a) * r; }
+    k.box(RUBBER, [2.6, 1.3, width], [x + px, py, z], [0, 0, a], 0.3);
+  }
+  for (let i = 0; i < 5; i++) {
+    const wx = x - half + (i / 4) * 2 * half;
+    k.tube(HULL, r * 0.68, r * 0.68, 1.4, [wx, r, z + side * width * 0.42], [X, 0, 0], 20);
+    k.tube(BRASS, r * 0.24, r * 0.24, 2, [wx, r, z + side * width * 0.43], [X, 0, 0], 10);
+  }
 }
 
-const EYES = glow(0x3a9bff), VISOR = glow(0xffa53a), FLAME = glow(0x9fdcff);
-const ACCENT: Partial<Record<ClassId, number>> = {
-  trooper: 0x9a3a2e, engineer: 0xc07a1e, recon: 0x3d5f7d, incinerator: 0xa33a12, commander: 0xb8a05a,
-  fedaykin: 0x5c2b1c, sandrider: 0x8a6a3a, saboteur: 0x40382e, sandwalker: 0xa88a5c, sayyadina: 0x35506e, trapper: 0x5f5a34,
-};
-
-export class Soldier {
-  readonly root = new THREE.Group();
-  private body = new THREE.Group();
-  private torso: THREE.Group;
-  private legs: THREE.Group[] = [];
-  private arms: THREE.Group;
-  private jets: THREE.Mesh[] = [];
-  private shield: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  private ghost: THREE.MeshLambertMaterial | null = null;
-  private solid = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
-  private walk = 0;
-  private faded = false;
-  /** Smoothed facing. */
-  private yaw = 0;
-
-  constructor(readonly cls: ClassId, faction: Faction) {
-    const hark = faction === "harkonnen";
-    const cloth = mat(hark ? 0x4a515c : 0xb48a58), accent = mat(ACCENT[cls] ?? 0x777777), dark = mat(hark ? 0x2a2e34 : 0x5e452e);
-    this.root.add(this.body);
-    for (const side of [-1, 1]) {
-      const leg = pivot(this.body, 0, 6.6, side * 1.7);
-      part(leg, box, cloth, [2.4, 6.4, 2.2], [0, -3, 0]);
-      part(leg, box, dark, [3.6, 1.6, 2.4], [0.5, -5.9, 0]);
-      this.legs.push(leg);
-    }
-    this.torso = pivot(this.body, 0, 6.6, 0);
-    if (hark) {
-      part(this.torso, box, cloth, [4.4, 6, 6.8], [0, 3, 0]);
-      part(this.torso, box, accent, [1, 3.4, 4.4], [2.2, 3.6, 0]);
-      for (const s of [-1, 1]) part(this.torso, ball, accent, [2, 1.6, 2], [0, 5.6, s * 4]);
-      part(this.torso, box, dark, [2.6, 4.6, 4.8], [-3.2, 3.4, 0]);
-      part(this.torso, ball, dark, [1.9, 2.1, 1.9], [0.2, 8, 0]);
-      part(this.torso, box, VISOR, [0.5, 0.6, 2.4], [2, 8.2, 0]);
-      for (const s of [-1, 1]) {
-        const j = part(this.torso, cone, FLAME, [1, 5, 1], [-3.4, -1.4, s * 1.7]);
-        j.rotation.x = Math.PI; j.castShadow = false; j.visible = false;
-        this.jets.push(j);
-      }
-    } else {
-      part(this.torso, box, dark, [3, 5.6, 4.8], [0, 2.8, 0]);
-      const cloak = part(this.torso, cone, cloth, [4.6, 11.5, 4.8], [-0.7, 2.4, 0]);
-      (cloak.material as THREE.MeshLambertMaterial).side = THREE.DoubleSide;
-      part(this.torso, ball, cloth, [2.1, 2.4, 2.1], [-0.3, 8, 0]);
-      part(this.torso, ball, dark, [1.4, 1.7, 1.4], [0.8, 7.8, 0]);
-      for (const s of [-1, 1]) part(this.torso, ball, EYES, [0.3, 0.35, 0.35], [2, 8.2, s * 0.6]);
-      part(this.torso, box, accent, [4.4, 1.3, 5.4], [0, 0.4, 0]);
-    }
-    this.arms = pivot(this.torso, 0, 5, 0);
-    for (const s of [-1, 1]) part(this.arms, box, cloth, [5, 1.7, 1.7], [2.4, -0.3, s * 2.6 - s * 0.6]);
-    this.weapon(cls, dark, accent);
-    if (cls === "incinerator") for (const s of [-1, 1]) part(this.torso, tube, accent, [1.4, 6, 1.4], [-5, 3.5, s * 1.6]);
-    if (cls === "engineer") part(this.torso, box, accent, [2.4, 3, 5.6], [-5, 4.5, 0]);
-    if (cls === "commander") part(this.torso, tube, accent, [0.2, 5, 0.2], [-3.6, 9, 2]);
-    if (cls === "saboteur") part(this.torso, tube, accent, [1.5, 7, 1.5], [-3.5, 4, 0]).rotation.x = 1.2;
-    if (cls === "sandrider") for (const s of [-1, 1]) part(this.torso, box, accent, [0.6, 9, 0.6], [-3, 5, s * 1.8]).rotation.x = s * 0.5;
-
-    this.shield = new THREE.Mesh(new THREE.SphereGeometry(10.5, 18, 12), new THREE.MeshBasicMaterial({
-      color: 0x7cc7ff, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending,
-    }));
-    this.shield.position.y = 8;
-    this.shield.scale.y = 1.05;
-    this.root.add(this.shield);
+function harvesterHull(k: Kit) {
+  k.both((s) => {
+    track(k, -13, s * 18, 30, 11, 10); track(k, 17, s * 18, 26, 11, 10);
+    // Sloped skirts over the tracks.
+    k.box(HULL, [62, 2.4, 13], [0, 13, s * 18], [s * 0.12, 0, 0], 0.8);
+    k.box(HAZARD, [60, 1.2, 0.8], [0, 12.4, s * 24.2]);
+    k.both((e) => k.limb(STEEL, [e * 27, 13, s * 12], [e * 30, 5, s * 17], 1.3));
+  });
+  k.box(HULL, [56, 11, 27], [-2, 17, 0], [0, 0, 0], 2.4);
+  k.box(PLATE, [44, 5, 30], [-4, 22.5, 0], [0, 0, 0], 1.6);
+  // Open hopper; the spice in it is a separate, growing mesh.
+  k.both((s) => k.box(HULL, [28, 11, 1.8], [9, 29, s * 11], [s * 0.1, 0, 0], 0.6));
+  k.box(HULL, [1.8, 11, 22], [22.6, 29, 0], [0, 0, -0.14], 0.6);
+  k.both((s) => { for (let i = 0; i < 5; i++) k.box(DARK, [1.2, 11.5, 0.9], [-2 + i * 5.6, 29, s * 12.2], [s * 0.1, 0, 0], 0.3); });
+  // Bridge with lit windows.
+  k.box(PLATE, [17, 9, 21], [-17, 29, 0], [0, 0, 0], 1.6); k.box(HULL, [13, 5, 16], [-18, 36, 0], [0, 0, 0], 1.4);
+  k.box(DARK, [0.8, 2.8, 14], [-11.4, 36.4, 0], [0, 0, 0], 0.3);
+  for (let i = 0; i < 4; i++) k.box(WINDOW, [0.5, 1.7, 2.6], [-11, 36.4, -4.8 + i * 3.2], [0, 0, 0], 0.2);
+  k.both((s) => { for (let i = 0; i < 3; i++) k.box(WINDOW, [2.2, 1.4, 0.4], [-22 + i * 4.4, 30.5, s * 10.6], [0, 0, 0], 0.15); });
+  rail(k, -25, -10, 38.4, 7.4, 4); rail(k, -25, -10, 38.4, -7.4, 4);
+  // Exhausts, sieve pipes and masts.
+  k.both((s) => {
+    k.tube(RUST, 1.7, 2.1, 17, [-26, 40, s * 6.5]); k.ring(DARK, 1.9, 0.5, [-26, 48.4, s * 6.5]); k.ring(BRASS, 2.05, 0.25, [-26, 41, s * 6.5]);
+    k.hose(RUST, 1.1, [[-24, 26, s * 13], [-10, 27.5, s * 15.4], [4, 26, s * 15.4], [16, 25.5, s * 14.4], [25, 19, s * 12]]);
+    k.box(DARK, [5, 3.4, 3], [28.5, 21, s * 9]); k.ball({ c: 0xffe2a0, glow: 1.8 }, [0.7, 1.2, 1.2], [31, 21, s * 9]);
+  });
+  k.tube(STEEL, 0.25, 0.35, 14, [-20, 45, 3], [0, 0, 0], 6); k.ball(RED, 0.8, [-20, 52, 3]);
+  // Arms that carry the intake drum.
+  k.both((s) => k.box(HULL, [18, 4, 2.4], [27, 10, s * 19.4], [0, 0, 0.32], 0.8));
+  k.box(HAZARD, [3, 6, 34], [27.5, 15.4, 0], [0, 0, 0.5], 0.8);
+}
+function harvesterDrum(k: Kit) {
+  k.tube(DARK, 4.4, 4.4, 37, [0, 0, 0], [X, 0, 0]);
+  for (let ring = 0; ring < 9; ring++) for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + ring * 0.42, z = -16 + ring * 4;
+    k.box(RUST, [2.2, 5, 1.6], [Math.cos(a) * 5.6, Math.sin(a) * 5.6, z], [0, 0, a - X], 0.4);
+    k.tube(STEEL, 0.05, 0.75, 2.6, [Math.cos(a) * 8.6, Math.sin(a) * 8.6, z], [0, 0, a - X], 6);
   }
+  k.both((s) => k.tube(BRASS, 2.6, 2.6, 1.6, [0, 0, s * 19.4], [X, 0, 0]));
+}
 
-  private weapon(cls: ClassId, dark: THREE.Material, accent: THREE.Material) {
-    const g = pivot(this.arms, 4.6, 0, 0.4);
-    const blade = mat(0xe8e2d0);
-    switch (cls) {
-      case "fedaykin": part(g, box, blade, [5, 0.9, 0.3], [2.6, 0.4, 1.4]); part(g, box, dark, [1.6, 1, 0.8], [0, 0.4, 1.4]); break;
-      case "recon": case "sandwalker": part(g, box, dark, [13, 1, 0.9], [3.6, 0.4, 0]); part(g, box, accent, [2.6, 0.8, 0.7], [2, 1.5, 0]); break;
-      case "incinerator": case "sayyadina": part(g, tube, dark, [0.9, 8, 0.9], [2.6, 0, 0]).rotation.z = Math.PI / 2; part(g, ball, accent, [1.3, 1.3, 1.3], [6, 0, 0]); break;
-      case "trapper": part(g, box, dark, [8, 0.8, 0.8], [2, 0, 0]); part(g, box, accent, [0.7, 0.7, 9], [5, 0.2, 0]); break;
-      case "saboteur": part(g, hex, accent, [1.6, 1, 1.6], [1, 0.4, 0]); break;
-      default: part(g, box, dark, [8, 1.7, 1.2], [2.2, 0, 0]); part(g, box, accent, [1.4, 2.4, 0.9], [0.8, -1.6, 0]);
-    }
+function outpostHull(k: Kit) {
+  // A walking fort: four track units below a stepped hexagonal keep.
+  k.both((s) => { for (const x of [-20, 20]) track(k, x, s * 23, 25, 9, 11); });
+  k.box(DARK, [58, 5, 34], [0, 7, 0], [0, 0, 0], 1.5);
+  k.tube(HULL, 27, 31, 14, [0, 16, 0], [0, 0, 0], 6); k.tube(PLATE, 27.6, 27.6, 1.6, [0, 23.4, 0], [0, 0, 0], 6);
+  k.tube(HULL, 18, 21, 11, [0, 29, 0], [0, 0, 0], 6); k.tube(PLATE, 18.8, 18.8, 1.4, [0, 35, 0], [0, 0, 0], 6);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2, n = a + Math.PI / 6, c = Math.cos, d = Math.sin;
+    k.box(DARK, [4, 17, 4], [c(a) * 27.5, 15, d(a) * 27.5], [0, -a, 0.13], 1);
+    k.ball(i % 2 ? LIGHT : RED, 0.8, [c(a) * 27.3, 24.8, d(a) * 27.3]);
+    for (const t of [-1, 0, 1]) k.box(WINDOW, [0.5, 1.8, 3], [c(n) * 17.5 - d(n) * t * 4.6, 29.5, d(n) * 17.5 + c(n) * t * 4.6], [0, -n, 0.24], 0.2);
+    k.box(PLATE, [1.6, 7, 11], [c(n) * 25.8, 15.5, d(n) * 25.8], [0, -n, 0.28], 0.6);
   }
+  // House banner side, dish and mast.
+  k.tube(DARK, 0.8, 1.6, 30, [-12, 49, 9], [0, 0, 0], 8);
+  for (const y of [44, 52, 59]) k.box(STEEL, [0.5, 0.5, 6], [-12, y, 9]);
+  k.lathe(PLATE, [[0.2, 0], [3, 0.6], [5.4, 2.4]], [-9, 40, -9], [0.4, 0, -0.9]); k.tube(STEEL, 0.2, 0.2, 4, [-7.6, 41.4, -9.6], [0.4, 0, -0.9], 6);
+  k.plate({ c: 0x6a1a16, r: 1, sway: 1.4 }, [[0, 0], [-9, 0], [-9, -15], [-4.5, -12], [0, -15]], 0.25, [-12.6, 62, 9]);
+}
+function gunHead(k: Kit, big: boolean) {
+  const n = big ? 1 : 0.5;
+  k.lathe(HULL, [[9 * n, 0], [8.6 * n, 3 * n], [5.5 * n, 6.5 * n], [0.1, 7 * n]], [0, big ? -3 : 0, 0], [0, 0, 0], [1.1, 1, 1], 8);
+  k.box(DARK, [5 * n, 4.5 * n, 11 * n], [6 * n, 0.8 * n + (big ? -0.8 : 1), 0], [0, 0, 0], 0.8 * n);
+  k.both((s) => {
+    const y = big ? 0.4 : 1.6, z = s * 3.5 * n;
+    k.tube(STEEL, 0.9 * n, 1.1 * n, 20 * n, [17 * n, y, z], [0, 0, X]); k.tube(DARK, 1.5 * n, 1.5 * n, 5 * n, [10 * n, y, z], [0, 0, X]); k.tube(DARK, 1.35 * n, 1.35 * n, 3 * n, [26.5 * n, y, z], [0, 0, X]);
+  });
+  k.box(PLATE, [6 * n, 3 * n, 6 * n], [-6.5 * n, big ? 0 : 1.6, 0], [0, 0, 0], 0.7 * n);
+  k.ball(RED, 0.9 * n, [7.8 * n, big ? 2.6 : 3.2, 0]);
+}
 
-  update(p: PlayerView, dt: number, time: number, speed: number, moveAngle: number) {
-    this.root.position.set(p.x, p.z, p.y);
-    const diff = Math.atan2(Math.sin(p.aim - this.yaw), Math.cos(p.aim - this.yaw));
-    this.yaw += diff * Math.min(1, dt * 18);
-    this.body.rotation.y = -this.yaw;
-    this.walk += dt * speed * 0.11;
-    const stride = p.air || p.ski || p.riding ? 0 : Math.min(1, speed / 60) * 0.85;
-    const back = Math.cos(moveAngle - p.aim) < -0.3 ? -1 : 1;
-    this.legs[0].rotation.z = Math.sin(this.walk * back) * stride;
-    this.legs[1].rotation.z = -Math.sin(this.walk * back) * stride;
-    // Tucked legs on skis, trailing legs in the air, braced on the worm.
-    const tuck = p.ski ? 0.9 : p.riding ? 0.5 : p.air ? -0.35 : 0;
-    if (tuck) for (const l of this.legs) l.rotation.z = tuck;
-    this.body.position.y = p.ski ? -2.4 : Math.abs(Math.sin(this.walk)) * stride * 0.7;
-    this.torso.rotation.z = p.ski ? -0.45 : p.air ? -0.16 : -stride * 0.12;
-    this.arms.rotation.z = p.pitch - this.torso.rotation.z;
-    for (const j of this.jets) { j.visible = p.air; j.scale.y = 4 + Math.sin(time * 50 + j.position.z) * 1.4; }
-    this.shield.visible = p.shield;
-    if (p.shield) {
-      this.shield.material.color.set(p.over ? 0xffc34d : 0x7cc7ff);
-      this.shield.material.opacity = (p.over ? 0.34 : 0.17) + 0.05 * Math.sin(time * 14);
-    }
-    if (p.camo !== this.faded) this.fade(p.camo);
-  }
+function craft(k: Kit) {
+  // Dragonfly: glazed head, humped engine bay, thin tail.
+  k.ball(HULL, [13, 5.6, 5.2], [1, 0, 0]); k.ball(PLATE, [9, 4.2, 4.6], [-3, 3, 0]);
+  k.ball(GLASS, [6.6, 4.5, 4.4], [11.5, 1.2, 0]);
+  for (const a of [-0.75, 0, 0.75]) k.ring(DARK, 4.62, 0.28, [11.5, 1.2, 0], [X + a, 0, 0], [1.46, 1, 1], Math.PI, X);
+  k.ring(DARK, 4.6, 0.36, [9.4, 1.2, 0], [0, 0, X], [1, 1, 0.98]);
+  k.limb(HULL, [-9, 1, 0], [-34, 3.4, 0], 2.7, 0.8, 14);
+  for (let i = 0; i < 5; i++) k.ring(DARK, 2.35 - i * 0.36, 0.3, [-13 - i * 4.4, 1.5 + i * 0.42, 0], [0, 0, X]);
+  k.both((s) => k.plate(RUST, [[0, 0], [-7, 1], [-9, 7], [-5.4, 7.4]], 0.4, [-27, 3, 0], [s * 0.75, 0, 0]));
+  k.plate(PLATE, [[0, 0], [-6, 0], [-9, -6], [-6, -6]], 0.45, [-28, 3, 0]);
+  k.both((s) => {
+    k.tube(DARK, 2, 1.6, 7, [-6, 5, s * 3.4], [0, 0, X]); k.ring(HULL, 1.5, 0.4, [-9.4, 5, s * 3.4], [0, 0, X]); k.ball(LIGHT, [0.3, 0.7, 0.7], [-9.4, 5, s * 3.4]);
+    // Chin guns, rocket pods and folded landing legs.
+    k.tube(DARK, 0.45, 0.45, 9, [13, -4, s * 1.6], [0, 0, X], 8);
+    k.tube(HULL, 1.7, 1.7, 7, [2, -4.6, s * 6], [0, 0, X], 12); for (const [y, z] of [[0.6, 0], [-0.5, 0.6], [-0.5, -0.6]]) k.ball(RED, [0.2, 0.42, 0.42], [5.6, -4.6 + y, s * 6 + z]);
+    k.box(HULL, [3, 0.7, 5], [2, -3.4, s * 4.4], [s * 0.4, 0, 0], 0.2);
+    for (const x of [7, -7]) { k.limb(STEEL, [x, -3, s * 3], [x - 2, -6.5, s * 7], 0.45, 0.35); k.limb(STEEL, [x - 2, -6.5, s * 7], [x + 1, -8.4, s * 8], 0.35, 0.3); }
+  });
+  k.ball(RED, 0.5, [-35, 3.4, 0]);
+}
+/** Membrane wing along +z with veins, hinged at its root. */
+function wing(k: Kit) {
+  const film: Look = { c: 0xb79a6c, r: 0.3, m: 0.25 };
+  k.plate(film, [[0, 0], [3.4, 6], [3.8, 24], [2, 34], [-0.6, 36], [-3.6, 26], [-3.6, 8]], 0.16, [0, 0, 0], [X, 0, 0]);
+  k.limb(DARK, [0.6, 0, 0], [2.6, 0.1, 20], 0.62, 0.4); k.limb(DARK, [2.6, 0.1, 20], [-0.4, 0.1, 36], 0.4, 0.14);
+  for (const [x, z] of [[-3.4, 9], [-3.6, 17], [-3.4, 25]]) k.limb(DARK, [1.6, 0.1, z - 3], [x, 0.1, z], 0.2, 0.1, 6);
+  k.ball(STEEL, [1.6, 1.4, 2], [0, 0, 0]);
+}
 
-  private fade(on: boolean) {
-    this.faded = on;
-    this.ghost ??= new THREE.MeshLambertMaterial({ color: 0xd8a868, transparent: true, opacity: 0.22 });
-    this.body.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      if (on) { this.solid.set(o, o.material); o.material = this.ghost!; o.castShadow = false; }
-      else { o.material = this.solid.get(o) ?? o.material; o.castShadow = true; }
-    });
-  }
-
-  dispose() {
-    this.shield.geometry.dispose();
-    this.shield.material.dispose();
-    this.ghost?.dispose();
-  }
+function carryall(k: Kit) {
+  k.ball({ ...HULL, panel: 9 }, [47, 10, 17], [0, 3, 0]); k.ball(DARK, [34, 5, 13], [2, -4, 0]);
+  k.ball(GLASS, [9, 4, 7], [38, 5, 0]); k.box(PLATE, [26, 3, 24], [-2, 11, 0], [0, 0, 0], 1.2);
+  k.both((s) => {
+    k.plate({ ...HULL, panel: 9 }, [[14, 0], [6, 46], [-14, 46], [-20, 0]], 3, [-4, 4, s * 12], [s * X, 0, 0]);
+    k.lathe(DARK, [[9, -5], [10.5, 0], [9, 6], [7.4, 6.6]], [-8, 3, s * 58]); k.tube(BLUE, 7.6, 7.6, 0.6, [-8, -2.4, s * 58]);
+    k.plate(RUST, [[0, 0], [-10, 14], [-17, 14], [-14, 0]], 1.2, [-28, 6, s * 9], [s * 0.3, 0, 0]);
+    // Grapple cables down to the load.
+    for (const x of [-16, 18]) { k.tube(STEEL, 0.35, 0.35, 34, [x, -22, s * 9], [s * 0.06, 0, 0], 6); k.box(HAZARD, [4, 3, 3], [x, -7, s * 8]); }
+  });
 }
 
 export class Machine {
@@ -161,78 +153,87 @@ export class Machine {
   private wings: THREE.Group[] = [];
   private spin: THREE.Object3D | null = null;
   private load: THREE.Mesh | null = null;
-  private lamp: THREE.Mesh | null = null;
+  private lamp: THREE.Object3D | null = null;
   private carryall: THREE.Group | null = null;
+  private rings: THREE.Mesh[] = [];
+  private shade: THREE.Mesh;
+  private size: number;
 
   constructor(readonly kind: UnitKind) {
     const g = this.root;
-    const steel = mat(0x4a4f58), light = mat(0x787f8a), rust = mat(0x9a5530), black = mat(0x26282c);
+    this.size = { harvester: 46, outpost: 50, turret: 13, generator: 38, ornithopter: 24 }[kind];
+    this.shade = contact(g, this.size);
     if (kind === "harvester") {
-      for (const s of [-1, 1]) {
-        part(g, box, black, [60, 11, 10], [0, 4, s * 17]);
-        for (let i = -2; i <= 2; i++) part(g, tube, light, [5, 11, 5], [i * 12, 5, s * 17]).rotation.x = Math.PI / 2;
-      }
-      part(g, box, steel, [54, 16, 30], [-2, 17, 0]);
-      part(g, box, light, [18, 12, 22], [-18, 30, 0]);
-      this.load = part(g, box, mat(0xb8480f), [26, 1, 20], [8, 25, 0]);
-      this.spin = pivot(g, 33, 6, 0);
-      for (let i = 0; i < 6; i++) {
-        const b = part(this.spin, box, rust, [2, 17, 34], [0, 0, 0]);
-        b.rotation.z = (i / 6) * Math.PI;
-      }
-      for (const s of [-1, 1]) part(g, tube, rust, [2, 16, 2], [-24, 40, s * 7]);
+      mesh(g, "harvester", harvesterHull);
+      this.load = mesh(g, "spice", (k) => {
+        k.box(SPICE, [26, 1, 20], [0, 0, 0], [0, 0, 0], 0.3);
+        for (let i = 0; i < 14; i++) k.ball(SPICE, [5 + (i % 3) * 1.5, 0.35, 4 + (i % 4)], [-9 + ((i * 7) % 19), 0.45, -7 + ((i * 5) % 15)]);
+      });
+      this.load.position.x = 9;
+      this.spin = pivot(g, 35, 7, 0);
+      mesh(this.spin, "drum", harvesterDrum);
     } else if (kind === "outpost") {
-      part(g, box, black, [66, 8, 60], [0, 4, 0]);
-      part(g, hex, steel, [30, 22, 30], [0, 18, 0]);
-      part(g, hex, light, [20, 10, 20], [0, 33, 0]);
-      part(g, tube, steel, [1.2, 34, 1.2], [-10, 52, 8]);
-      this.lamp = part(g, ball, new THREE.MeshBasicMaterial({ color: 0xff4a2a }), [2.4, 2.4, 2.4], [-10, 70, 8]);
-      this.head = pivot(g, 0, 42, 0);
-      part(this.head, ball, steel, [9, 6, 9], [0, 0, 0]);
-      for (const s of [-1, 1]) part(this.head, box, black, [22, 2.4, 2.4], [13, 1, s * 3.4]);
+      mesh(g, "outpost", outpostHull);
+      this.lamp = mesh(g, "beacon", (k) => k.ball({ c: 0xff1204, glow: 1.2 }, 2.2, [-12, 66, 9]));
+      this.head = pivot(g, 0, 41, 0);
+      mesh(this.head, "heavy-gun", (k) => gunHead(k, true));
     } else if (kind === "turret") {
-      part(g, hex, steel, [9, 9, 9], [0, 3, 0]);
-      this.head = pivot(g, 0, 12, 0);
-      part(this.head, box, light, [9, 6, 8], [0, 0, 0]);
-      for (const s of [-1, 1]) part(this.head, box, black, [13, 1.6, 1.6], [8, 0.4, s * 2.4]);
+      mesh(g, "turret", (k) => {
+        for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; k.limb(STEEL, [0, 7, 0], [Math.cos(a) * 9, 0.6, Math.sin(a) * 9], 1, 0.7); k.box(DARK, [4, 1, 3], [Math.cos(a) * 9, 0.5, Math.sin(a) * 9], [0, -a, 0]); }
+        k.tube(HULL, 3, 4.2, 7, [0, 7, 0], [0, 0, 0], 8); k.ring(HAZARD, 3.5, 0.5, [0, 9.4, 0]); k.tube(DARK, 2.4, 2.6, 4, [0, 11.5, 0]);
+      });
+      this.head = pivot(g, 0, 11.4, 0);
+      mesh(this.head, "light-gun", (k) => gunHead(k, false));
     } else if (kind === "generator") {
-      part(g, tube, steel, [26, 7, 26], [0, 2, 0]);
-      part(g, tube, light, [5, 40, 5], [0, 22, 0]);
+      mesh(g, "generator", (k) => {
+        k.lathe({ ...HULL, panel: 8 }, [[29, -14], [28, 3], [22, 5.5], [13, 6.5], [9, 12], [6, 13]], [0, 0, 0], [0, 0, 0], [1, 1, 1], 24);
+        k.tube(DARK, 3.6, 4.6, 34, [0, 24, 0]); k.lathe(PLATE, [[4, 0], [8, 2], [7, 6], [2, 10], [0.4, 15]], [0, 40, 0]);
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          k.hose(RUST, 1.5, [[Math.cos(a) * 21, 3, Math.sin(a) * 21], [Math.cos(a) * 18, 13, Math.sin(a) * 18], [Math.cos(a) * 9, 15, Math.sin(a) * 9], [Math.cos(a) * 4, 12, Math.sin(a) * 4]]);
+          k.ring(BLUE, 4.6, 0.35, [0, 14 + i * 4.4, 0]); k.box(LIGHT, [0.6, 1.4, 3], [Math.cos(a + 0.5) * 27.8, 1, Math.sin(a + 0.5) * 27.8], [0, -a - 0.5, 0]);
+        }
+      });
       this.spin = pivot(g, 0, 28, 0);
       for (let i = 0; i < 3; i++) {
-        const r = new THREE.Mesh(new THREE.TorusGeometry(13 + i * 4, 1.3, 6, 28), glow(0x7cc7ff));
-        r.rotation.x = Math.PI / 2 + (i - 1) * 0.5;
-        this.spin.add(r);
+        const r = mesh(this.spin, `halo${i}`, (k) => { k.ring(STEEL, 13 + i * 4, 1, [0, 0, 0]); k.ring(BLUE, 13 + i * 4 - 0.9, 0.45, [0, 0, 0]); for (let j = 0; j < 4; j++) k.box(DARK, [3, 2.6, 4], [Math.cos(j * X) * (13 + i * 4), 0, Math.sin(j * X) * (13 + i * 4)], [0, -j * X, 0]); });
+        r.rotation.x = (i - 1) * 0.5;
+        this.rings.push(r);
       }
     } else {
-      part(g, ball, steel, [17, 6, 6], [0, 0, 0]);
-      part(g, ball, glow(0x6fa8c8), [6, 4, 4], [11, 2, 0]);
-      part(g, box, steel, [20, 1.6, 1.6], [-20, 2, 0]);
-      part(g, box, rust, [6, 8, 0.8], [-29, 5, 0]);
-      for (const s of [-1, 1]) {
-        for (const x of [4, -5]) {
-          const w = pivot(g, x, 4, s * 4);
-          part(w, box, mat(0xb9a88a), [6, 0.4, 34], [0, 0, s * 18]);
-          this.wings.push(w);
-        }
-        part(g, box, black, [10, 1.4, 1.4], [8, -5, s * 3]);
+      mesh(g, "ornithopter", craft);
+      for (const s of [-1, 1]) for (const x of [4, -5]) {
+        const w = pivot(g, x, 6, s * 3.6);
+        const m = mesh(w, "wing", wing);
+        if (s < 0) m.rotation.y = Math.PI;
+        // Fore wings sweep forward, hind wings back.
+        w.rotation.y = s * (x > 0 ? -0.22 : 0.3);
+        this.wings.push(w);
       }
     }
-    g.traverse((o) => { if (o instanceof THREE.Mesh) o.receiveShadow = true; });
   }
 
   update(u: UnitView, dt: number, time: number) {
     this.root.position.set(u.x, u.z, u.y);
+    settle(this.shade, u.x, u.y, u.z, this.size);
     if (this.head) this.head.rotation.y = -u.angle;
     if (this.lamp) this.lamp.visible = !u.alarm || Math.sin(time * 14) > 0;
+    if (u.kind === "outpost" && u.state === "moving") this.root.position.y += Math.sin(time * 7) * 0.35;
     if (u.kind === "ornithopter") {
-      this.root.rotation.y = -u.angle;
+      const turn = Math.atan2(Math.sin(-u.angle - this.root.rotation.y), Math.cos(-u.angle - this.root.rotation.y));
+      this.root.rotation.order = "YXZ";
+      this.root.rotation.y += turn * Math.min(1, dt * 14);
+      // It banks into its turns.
+      this.root.rotation.x += (Math.max(-0.5, Math.min(0.5, -turn * 2.2)) - this.root.rotation.x) * Math.min(1, dt * 5);
       this.wings.forEach((w, i) => { w.rotation.x = Math.sin(time * 38 + (i % 2) * 1.6) * 0.42 * (i < 2 ? -1 : 1); });
     }
-    if (u.kind === "generator" && this.spin) { this.spin.rotation.y += dt * 1.4; this.spin.position.y = 28 + Math.sin(time * 2) * 3; }
+    if (u.kind === "generator" && this.spin) {
+      this.spin.rotation.y += dt * 1.4; this.spin.position.y = 28 + Math.sin(time * 2) * 3;
+      this.rings.forEach((r, i) => { r.rotation.x = (i - 1) * 0.5 + Math.sin(time * 0.8 + i * 2) * 0.35; });
+    }
     if (u.kind === "harvester") {
       if (this.spin && u.state === "harvest") this.spin.rotation.z -= dt * 5;
-      if (this.load) { const h = 1 + (u.load / 1250) * 11; this.load.scale.y = h; this.load.position.y = 24 + h / 2; }
+      if (this.load) { const h = 1 + (u.load / 1250) * 9; this.load.scale.y = h; this.load.position.y = 24.4 + h / 2; }
       if (u.state === "drop") this.root.position.y += u.timer * 40;
       const hang = u.state === "drop" ? 60 : u.state === "evac" ? 60 + Math.max(0, u.timer - 3) * 14 : -1;
       if (hang > 0) this.showCarryall(hang, time);
@@ -242,35 +243,30 @@ export class Machine {
 
   /** The carryall that brings the harvester and slowly descends to fetch it. */
   private showCarryall(height: number, time: number) {
-    if (!this.carryall) {
-      this.carryall = new THREE.Group();
-      part(this.carryall, ball, mat(0x3c4046), [46, 11, 18], [0, 0, 0]);
-      for (const s of [-1, 1]) {
-        part(this.carryall, box, mat(0x2c2f35), [22, 2, 60], [-4, 4, s * 38]);
-        part(this.carryall, tube, glow(0x9fdcff), [6, 1, 6], [-4, 0, s * 58]);
-      }
-      this.root.add(this.carryall);
-    }
+    if (!this.carryall) { this.carryall = pivot(this.root, 0, 0, 0); mesh(this.carryall, "carryall", carryall); }
     this.carryall.visible = true;
     this.carryall.position.y = height + Math.sin(time * 1.5) * 2;
-  }
-
-  /** Only what is unique to this machine; primitives and tinted materials are shared. */
-  dispose() {
-    this.root.traverse((o) => { if (o instanceof THREE.Mesh && o.geometry instanceof THREE.TorusGeometry) o.geometry.dispose(); });
   }
 }
 
 export function buildDevice(kind: DeviceKind): THREE.Group {
   const g = new THREE.Group();
   if (kind === "thumper") {
-    part(g, tube, mat(0x4a4038), [1.6, 22, 1.6], [0, 8, 0]);
-    part(g, tube, mat(0xa07a3a), [3.4, 6, 3.4], [0, 15, 0]).name = "hammer";
+    mesh(g, "thumper", (k) => {
+      k.tube(DARK, 1, 1.3, 22, [0, 8, 0]); k.ring(BRASS, 1.5, 0.35, [0, 19, 0]); k.ring(BRASS, 1.6, 0.35, [0, 8, 0]);
+      for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; k.limb(STEEL, [0, 7, 0], [Math.cos(a) * 5.5, 0, Math.sin(a) * 5.5], 0.4, 0.3, 8); }
+    });
+    mesh(g, "hammer", (k) => { k.lathe(BRASS, [[1.4, -3], [3.2, -2.4], [3.4, 1.6], [2.2, 3], [1.4, 3]], [0, 0, 0]); k.ring(LIGHT, 3.38, 0.18, [0, 0, 0]); }).name = "hammer";
   } else if (kind === "tripwire") {
-    part(g, ball, mat(0x3a2c1c), [2, 1.4, 2], [0, 0.6, 0]);
+    mesh(g, "tripwire", (k) => { k.lathe({ c: 0x4a3a26, r: 0.9 }, [[2.2, 0], [2, 0.9], [1, 1.4], [0.05, 1.5]], [0, 0, 0]); for (let i = 0; i < 4; i++) k.limb(DARK, [Math.cos(i * X) * 1.2, 1, Math.sin(i * X) * 1.2], [Math.cos(i * X) * 2.2, 2, Math.sin(i * X) * 2.2], 0.12, 0.05, 6); });
   } else if (kind === "charge" || kind === "satchel") {
-    part(g, box, mat(0x4a4436), [5, 3, 4], [0, 1.5, 0]);
-    part(g, ball, glow(0xff3a20), [0.9, 0.9, 0.9], [0, 3.6, 0]).name = "blink";
+    mesh(g, "charge", (k) => {
+      k.box({ c: 0x4f4634, r: 0.9 }, [5, 2.8, 4], [0, 1.5, 0], [0, 0, 0], 0.7);
+      for (const x of [-1.4, 1.4]) k.box(DARK, [0.6, 3, 4.2], [x, 1.5, 0], [0, 0, 0], 0.2);
+      k.box(DARK, [1.8, 0.7, 1.6], [0, 3, 0], [0, 0, 0], 0.2); k.hose(RUBBER, 0.14, [[0.8, 3.1, 0.6], [2, 3.6, 1.2], [2.4, 2, 2]]);
+    });
+    mesh(g, "blink", (k) => k.ball({ c: 0xff1204, glow: 1.2 }, 0.55, [0, 3.6, 0])).name = "blink";
   }
   return g;
 }
+

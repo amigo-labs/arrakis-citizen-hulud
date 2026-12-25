@@ -2,9 +2,11 @@ import * as THREE from "three";
 import { CLASSES, ORNI, WORM } from "../../shared/config.ts";
 import { COLS, H, ROWS, W, clamp, ground, traceWorld, type Vec3 } from "../../shared/map.ts";
 import type { Fx, Snapshot } from "../../shared/protocol.ts";
-import { Machine, Soldier, buildDevice } from "./models.ts";
+import { Machine, buildDevice } from "./models.ts";
 import { Particles, type Spray } from "./particles.ts";
-import { SUN, U, buildLandmarks, buildSky, buildTerrain } from "./terrain.ts";
+import { Soldier } from "./soldier.ts";
+import { buildLandmarks } from "./landmarks.ts";
+import { SUN, U, buildSky, buildTerrain } from "./terrain.ts";
 import { WormMesh } from "./worm.ts";
 
 const FX_LIFE: Partial<Record<Fx["k"], number>> = {
@@ -67,7 +69,20 @@ export class Scene {
       this.sky, this.sun, this.sun.target, this.ambient, this.blast, buildTerrain(), buildLandmarks(),
       this.worm.root, this.tracers, this.shots, this.blips, this.storm, this.particles.points,
     );
+    this.scene.environment = this.reflections();
     this.setLevel(2);
+  }
+
+  /** What shiny surfaces mirror: the sky above and warm sand below. */
+  private reflections(): THREE.Texture {
+    const world = new THREE.Scene(), pmrem = new THREE.PMREMGenerator(this.gl);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(3000, 32), new THREE.MeshBasicMaterial({ color: 0xb87a42 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -60;
+    const sky = buildSky();
+    world.add(sky, floor);
+    const map = pmrem.fromScene(world, 0.02, 1, 9000).texture;
+    pmrem.dispose(); floor.geometry.dispose(); floor.material.dispose(); sky.geometry.dispose(); (sky.material as THREE.Material).dispose();
+    return map;
   }
 
   /** 0 low, 1 medium, 2 high. */
@@ -81,6 +96,7 @@ export class Scene {
       this.sun.shadow.map = null;
     }
     this.particles.scale = [0.4, 0.7, 1][level];
+    U.uFine.value = level > 0 ? 1 : 0;
     this.resize();
   }
 
@@ -95,7 +111,7 @@ export class Scene {
   /** Forget everything from the previous match or room. */
   clear() {
     for (const s of this.soldiers.values()) { this.scene.remove(s.root); s.dispose(); }
-    for (const m of this.machines.values()) { this.scene.remove(m.root); m.dispose(); }
+    for (const m of this.machines.values()) this.scene.remove(m.root);
     for (const d of this.devices.values()) this.scene.remove(d);
     this.soldiers.clear(); this.machines.clear(); this.devices.clear(); this.speeds.clear();
     this.marks = []; this.lines = [];
@@ -105,6 +121,7 @@ export class Scene {
   addFx(list: Fx[], now: number, s: Snapshot) {
     const spray = (f: Fx, z: number, o: Spray) => this.particles.spray(f.x, f.y, z, o);
     for (const f of list) {
+      if (f.k === "shot" || f.k === "melee" || f.k === "flame" || f.k === "acid") this.attacker(f)?.attack();
       const life = FX_LIFE[f.k];
       if (life) this.marks.push({ fx: f, born: now, life });
       const z = f.z ?? ground(f.x, f.y);
@@ -150,6 +167,15 @@ export class Scene {
     }
   }
 
+  /** The figure that stands where a shot was fired. */
+  private attacker(f: Fx): Soldier | null {
+    for (const m of this.soldiers.values()) {
+      const p = m.root.position;
+      if (Math.hypot(p.x - f.x, p.z - f.y) < 16 && Math.abs(p.y + 10 - (f.z ?? p.y)) < 16) return m;
+    }
+    return null;
+  }
+
   private kick(v: number) { this.shake = Math.max(this.shake, v); }
   private light(f: Fx, z: number, color: number, power: number) {
     if (power < this.blast.intensity) return;
@@ -189,6 +215,7 @@ export class Scene {
     this.particles.update(dt);
     this.sun.intensity = 3.1 * (1 - sonar * 0.97);
     this.ambient.intensity = 2.3 * (1 - sonar * 0.88);
+    this.scene.environmentIntensity = 0.55 * (1 - sonar * 0.9);
     this.sky.position.copy(this.camera.position);
     const f = this.look;
     // Moving the shadow box in whole steps keeps shadow edges from crawling.
@@ -238,7 +265,7 @@ export class Scene {
       if (u.state === "moving" && Math.random() < dt * 10) this.particles.spray(u.x, u.y, u.z, { n: 3, speed: 20, up: 14, life: 1.6, size: 10, color: COLOR.sand, grow: 12, alpha: 0.45, spread: 30 });
       if (u.hp < u.maxHp * 0.4 && Math.random() < dt * 9) this.particles.spray(u.x, u.y, u.z + 24, { n: 1, speed: 6, up: 32, life: 2.4, size: 9, color: 0x1c1512, grow: 12, alpha: 0.6, spread: 8 });
     }
-    for (const [id, m] of this.machines) if (!seen.has(id)) { this.scene.remove(m.root); m.dispose(); this.machines.delete(id); }
+    for (const [id, m] of this.machines) if (!seen.has(id)) { this.scene.remove(m.root); this.machines.delete(id); }
   }
 
   private gadgets(s: Snapshot, now: number, dt: number) {
@@ -469,7 +496,7 @@ export class Scene {
     for (const m of U.uMarks.value) m.w = 0;
     this.worm.root.visible = this.storm.visible = false;
     this.tracers.count = this.shots.count = this.blips.count = 0;
-    this.sun.intensity = 3.1; this.ambient.intensity = 2.3;
+    this.sun.intensity = 3.1; this.ambient.intensity = 2.3; this.scene.environmentIntensity = 0.55;
     this.fog.color.setHex(0xe0a468); this.fog.near = 700; this.fog.far = 3400;
     const a = now * 0.02 + 2.2, x = 1350 + Math.cos(a) * 700, y = 900 + Math.sin(a) * 420;
     this.camera.position.set(x, 125, y);
