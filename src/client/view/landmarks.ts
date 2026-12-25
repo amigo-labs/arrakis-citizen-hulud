@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { FORTRESS, FREIGHTER, SIETCH, WALLS, WALL_HALF, WALL_HEIGHT, ground } from "../../shared/map.ts";
 import { mesh, pivot, type Kit, type Look } from "./kit.ts";
+import { DISPLAY, uPost } from "./post.ts";
 import { U } from "./terrain.ts";
 
 const X = Math.PI / 2;
@@ -154,15 +155,16 @@ export function buildLandmarks(): THREE.Group {
     }
   });
   const water = new THREE.Mesh(new THREE.CircleGeometry(15, 40).rotateX(-X), new THREE.ShaderMaterial({
-    uniforms: { uTime: U.uTime, uSonar: U.uSonar },
+    uniforms: { uPost, uTime: U.uTime, uSonar: U.uSonar },
     vertexShader: "varying vec3 w; varying vec2 q; void main() { q = position.xz; vec4 p = modelMatrix * vec4(position, 1.0); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }",
     fragmentShader: `varying vec3 w; varying vec2 q; uniform float uTime, uSonar;
+      ${DISPLAY}
       void main() {
         float a = sin(length(q) * 2.2 - uTime * 1.7), b = sin(q.x * 1.3 + uTime * 1.1) + sin(q.y * 1.7 - uTime * 0.9 + q.x * 0.6);
         vec3 n = normalize(vec3(b * 0.05, 1.0, a * 0.05)), v = normalize(cameraPosition - w);
         float f = pow(1.0 - max(dot(n, v), 0.0), 3.0);
         vec3 c = mix(vec3(0.012, 0.11, 0.20), vec3(0.55, 0.62, 0.68), f) + vec3(0.25, 0.65, 0.9) * smoothstep(0.75, 1.0, a * 0.5 + b * 0.35) * 0.35;
-        gl_FragColor = vec4(c * (1.0 - uSonar * 0.95), 1.0);
+        gl_FragColor = vec4(display(c * (1.0 - uSonar * 0.95)), 1.0);
         #include <colorspace_fragment>
       }`,
   }));

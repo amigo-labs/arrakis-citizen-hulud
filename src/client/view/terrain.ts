@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { DISPLAY, uPost } from "./post.ts";
 import { H, W, WALLS, dune, ground, rockDepth } from "../../shared/map.ts";
 
 const vec4s = (n: number) => Array.from({ length: n }, () => new THREE.Vector4());
@@ -27,7 +28,7 @@ uniform float uTime, uSonar;
 uniform vec4 uEmitters[16], uFields[8], uMarks[20], uWorm;
 uniform vec3 uMarkColors[20];
 uniform sampler2D uHeat;
-varying vec3 vW; varying float vRock;
+varying vec3 vW; varying float vRock; uniform float uFine;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -62,6 +63,16 @@ for (int i = 0; i < 8; i++) {
   float d = distance(p, f.xy) / f.z + (noise(p * 0.06) - 0.5) * 0.5;
   float s = (1.0 - smoothstep(0.55, 1.0, d)) * (0.35 + 0.65 * f.w);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.085, 0.012) * (0.75 + 0.6 * n3), s * (1.0 - k));
+}
+`;
+
+/** Wind ripples and rough stone catch the light close to the camera. */
+const RELIEF = /* glsl */ `#include <normal_fragment_maps>
+if (uFine > 0.5 && far < 1.0) {
+  float r0 = ripple(p), c0 = noise(p * 0.45) + noise(vec2(p.x + p.y, vW.y * 1.6) * 0.8);
+  vec2 bump = vec2(ripple(p + vec2(0.3, 0.0)) - r0, ripple(p + vec2(0.0, 0.3)) - r0) * 0.42 * smoothstep(0.75, 0.95, vUp) * (1.0 - k);
+  bump += vec2(noise((p + vec2(0.4, 0.0)) * 0.45) + noise(vec2(p.x + 0.4 + p.y, vW.y * 1.6) * 0.8) - c0, noise((p + vec2(0.0, 0.4)) * 0.45) - noise(p * 0.45)) * 1.5 * k;
+  normal = normalize(normal - (viewMatrix * vec4(bump.x, 0.0, bump.y, 0.0)).xyz * (1.0 - far));
 }
 `;
 
@@ -127,6 +138,7 @@ function surfaceMaterial(): THREE.Material {
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", `#include <common>\n${COMMON}\nvarying float vUp;`)
       .replace("#include <color_fragment>", SURFACE)
+      .replace("#include <normal_fragment_maps>", RELIEF)
       .replace("#include <opaque_fragment>", `${FINISH}\n#include <opaque_fragment>`);
   };
   return mat;
@@ -182,10 +194,11 @@ export function buildTerrain(): THREE.Group {
 export function buildSky(): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { ...U, uSun: { value: SUN }, uDust: { value: 0 } },
+    uniforms: { ...U, uPost, uSun: { value: SUN }, uDust: { value: 0 } },
     vertexShader: `varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
       varying vec3 d; uniform vec3 uSun; uniform float uSonar, uDust, uTime, uFine;
+      ${DISPLAY}
       float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -217,7 +230,7 @@ export function buildSky(): THREE.Mesh {
         c = mix(c, vec3(1.0, 0.80, 0.60), smoothstep(0.46, 0.85, veil) * smoothstep(0.02, 0.16, h) * 0.5);
         }
         c = mix(c, vec3(0.62, 0.38, 0.19), uDust);
-        gl_FragColor = vec4(mix(c, vec3(0.004, 0.003, 0.001), uSonar), 1.0);
+        gl_FragColor = vec4(display(mix(c, vec3(0.004, 0.003, 0.001), uSonar)), 1.0);
         #include <colorspace_fragment>
       }`,
   });

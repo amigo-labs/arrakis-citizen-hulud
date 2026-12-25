@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { ClassId, Faction } from "../../shared/config.ts";
 import type { PlayerView } from "../../shared/protocol.ts";
+import { DISPLAY, uPost } from "./post.ts";
 import { contact, mesh, pivot, settle, type Kit, type Look, type V3 } from "./kit.ts";
 
 const HIP = 7.4;
@@ -301,12 +302,15 @@ function arms(k: Kit, hark: boolean, cls: ClassId, main: Look, trim: Look) {
   if (cls === "fedaykin") k.limb(GUN, [left[0], left[1], left[2]], [left[0] + 1.8, left[1] + 0.3, left[2]], 0.24, 0.16);
 }
 
+const BARREL: Partial<Record<ClassId, number>> = { trooper: 7.6, engineer: 6.6, recon: 11, incinerator: 7.6, commander: 4.2, sandrider: 4.2, sandwalker: 10, sayyadina: 6.2 };
+
 export class Soldier {
   readonly root = new THREE.Group();
   private body = new THREE.Group();
   private torso: THREE.Group;
   private legs: { hip: THREE.Group; knee: THREE.Group }[] = [];
   private arms: THREE.Group;
+  private gun: THREE.Group;
   private cloak: THREE.Group | null = null;
   private jets: THREE.Mesh[] = [];
   private shield: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -338,7 +342,8 @@ export class Soldier {
     this.arms = pivot(this.torso, 0, SHOULDER, 0);
     mesh(this.arms, `${cls}-arms`, (k) => arms(k, hark, cls, main, trim));
     const g = hold(cls).grip;
-    mesh(pivot(this.arms, ...g), `${cls}-weapon`, (k) => weapon(k, cls, trim));
+    this.gun = pivot(this.arms, ...g);
+    mesh(this.gun, `${cls}-weapon`, (k) => weapon(k, cls, trim));
     if (!hark || cls === "commander") {
       this.cloak = pivot(this.torso, -0.35, 5.9, 0);
       const long = cls === "sayyadina" ? 11.4 : cls === "saboteur" || cls === "sandrider" ? 6.6 : 9.8;
@@ -352,12 +357,15 @@ export class Soldier {
       this.jets.push(j);
     }
     this.shield = new THREE.Mesh(BUBBLE, SHIELD.clone());
+    this.shield.material.uniforms.uPost = uPost;
     this.shield.position.y = 8.4;
     this.shield.renderOrder = 4;
     this.root.add(this.shield);
   }
 
   attack() { this.kick = 1; }
+  /** Where the barrel ends, in world space. */
+  muzzle(): THREE.Vector3 { return this.gun.localToWorld(new THREE.Vector3(BARREL[this.cls] ?? 5, 0.4, 0)); }
 
   update(p: PlayerView, dt: number, time: number, speed: number, moveAngle: number) {
     this.root.position.set(p.x, p.z, p.y);
@@ -418,17 +426,18 @@ const GHOST = new THREE.MeshStandardMaterial({ color: 0xd8a868, transparent: tru
 const FLAME_SHAPE = new THREE.ConeGeometry(0.75, 5.5, 12, 1, true).rotateX(Math.PI).translate(0, -2.7, 0);
 const FLAME = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  uniforms: { uPost },
   vertexShader: "varying float h; void main() { h = -position.y / 5.5; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-  fragmentShader: "varying float h; void main() { gl_FragColor = vec4(mix(vec3(0.7, 1.3, 2.4), vec3(2.0, 0.7, 0.15), smoothstep(0.1, 0.7, h)), (1.0 - h) * 0.85); }",
+  fragmentShader: "varying float h;" + DISPLAY + "void main() { gl_FragColor = vec4(display(mix(vec3(0.7, 1.3, 2.4), vec3(2.0, 0.7, 0.15), smoothstep(0.1, 0.7, h))), (1.0 - h) * 0.85); }",
 });
 const BUBBLE = new THREE.SphereGeometry(10.5, 40, 28);
 /** Holtzman shield: bright at the rim, with hexagon cells and waves running over it. */
 const SHIELD = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
-  uniforms: { uTime: { value: 0 }, uPower: { value: 1 }, uColor: { value: new THREE.Color(0x2f8fff) } },
+  uniforms: { uPost, uTime: { value: 0 }, uPower: { value: 1 }, uColor: { value: new THREE.Color(0x2f8fff) } },
   vertexShader: `varying vec3 vN, vV, vP;
     void main() { vP = position; vec4 m = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -m.xyz; gl_Position = projectionMatrix * m; }`,
-  fragmentShader: `varying vec3 vN, vV, vP; uniform float uTime, uPower; uniform vec3 uColor;
+  fragmentShader: `varying vec3 vN, vV, vP; uniform float uTime, uPower; uniform vec3 uColor; ${DISPLAY}
     float cell(vec2 p) {
       vec2 r = vec2(1.0, 1.732), a = mod(p, r) - r * 0.5, b = mod(p - r * 0.5, r) - r * 0.5, g = abs(dot(a, a) < dot(b, b) ? a : b);
       return 0.5 - max(dot(g, normalize(r)), g.x);
@@ -438,7 +447,7 @@ const SHIELD = new THREE.ShaderMaterial({
       vec2 q = vec2(atan(vP.z, vP.x) * 3.82, vP.y * 0.48);
       float edge = 1.0 - smoothstep(0.0, 0.07, cell(q));
       float wave = 0.5 + 0.5 * sin(vP.y * 0.9 - uTime * 5.0 + sin(vP.x * 0.6 + uTime));
-      gl_FragColor = vec4(uColor * (1.0 + 0.5 * rim), min(0.9, (rim * 0.85 + edge * (0.12 + 0.25 * wave) + 0.06) * uPower));
+      gl_FragColor = vec4(display(uColor * (1.0 + 0.5 * rim)), min(0.9, (rim * 0.85 + edge * (0.12 + 0.25 * wave) + 0.06) * uPower));
       #include <colorspace_fragment>
     }`,
 });

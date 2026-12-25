@@ -398,7 +398,7 @@ function frame() {
   before = now;
   pump(now);
   shown = myId ? timeline.at(now) : null;
-  if (!shown) { scene.idle(now / 1000, dt); if (myId) overlay.clear(); return; }
+  if (!shown) { scene.idle(now / 1000, dt, faction === "worm" ? "worm" : cls); if (myId) overlay.clear(); return; }
   prediction.apply(shown, now, dt);
   scene.draw(shown, view, now / 1000, dt);
   if (shown.you.faction !== "worm") aim = scene.aimPoint(shown, view);

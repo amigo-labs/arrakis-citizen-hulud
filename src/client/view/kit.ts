@@ -12,6 +12,7 @@ export interface Look { c: number; r?: number; m?: number; glow?: number; sway?:
 /** Small things get by with fewer triangles. */
 const spheres = ([[8, 6], [12, 9], [20, 14]] as const).map(([w, h]) => new THREE.SphereGeometry(1, w, h));
 const rounded = new Map<string, THREE.BufferGeometry>();
+const BLOCK = new THREE.BoxGeometry(1, 1, 1), PEBBLE = new THREE.SphereGeometry(1, 6, 4);
 const UP = new THREE.Vector3(0, 1, 0);
 
 /**
@@ -20,6 +21,8 @@ const UP = new THREE.Vector3(0, 1, 0);
  */
 export class Kit {
   private parts: THREE.BufferGeometry[] = [];
+  /** Coarse kits build the same model for the distance with a fraction of the triangles. */
+  constructor(private coarse = false) {}
 
   add(geo: THREE.BufferGeometry, look: Look, at: V3 = [0, 0, 0], turn: V3 = [0, 0, 0], size: V3 = [1, 1, 1]) {
     const m = new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...turn)), new THREE.Vector3(...size));
@@ -50,6 +53,7 @@ export class Kit {
 
   /** Box with softened edges; `soft` is the edge radius. */
   box(look: Look, size: V3, at: V3, turn?: V3, soft = Math.min(...size) * 0.22) {
+    if (this.coarse) return this.add(BLOCK, look, at, turn, size);
     const key = [...size, soft].join();
     let g = rounded.get(key);
     if (!g) rounded.set(key, (g = new RoundedBoxGeometry(...size, Math.min(...size) < 1.2 ? 1 : 2, soft)));
@@ -57,15 +61,16 @@ export class Kit {
   }
   ball(look: Look, size: V3 | number, at: V3, turn?: V3) {
     const s: V3 = typeof size === "number" ? [size, size, size] : size, big = Math.max(...s);
+    if (this.coarse) return big < 0.2 ? this : this.add(PEBBLE, look, at, turn, s);
     return this.add(spheres[big < 0.6 ? 0 : big < 1.6 ? 1 : 2], look, at, turn, s);
   }
   /** Upright cylinder or cone. */
   tube(look: Look, top: number, bottom: number, height: number, at: V3, turn?: V3, sides = Math.max(top, bottom) < 0.5 ? 8 : 16) {
-    return this.add(new THREE.CylinderGeometry(top, bottom, height, sides), look, at, turn);
+    return this.add(new THREE.CylinderGeometry(top, bottom, height, this.coarse ? Math.min(6, sides) : sides), look, at, turn);
   }
   /** Ring around the y axis; a partial arc is centred on +x when `from` is half of it. */
   ring(look: Look, radius: number, thick: number, at: V3, turn: V3 = [0, 0, 0], size: V3 = [1, 1, 1], arc = Math.PI * 2, from = 0) {
-    const g = new THREE.TorusGeometry(radius, thick, thick < 0.25 ? 5 : 7, radius < 2.5 ? 18 : 32, arc);
+    const g = new THREE.TorusGeometry(radius, thick, this.coarse ? 3 : thick < 0.25 ? 5 : 7, this.coarse ? 8 : radius < 2.5 ? 18 : 32, arc);
     g.rotateX(Math.PI / 2).rotateY(from);
     return this.add(g, look, at, turn, size);
   }
@@ -73,21 +78,22 @@ export class Kit {
   limb(look: Look, a: V3, b: V3, ra: number, rb = ra, sides = ra < 0.4 ? 7 : 11) {
     const from = new THREE.Vector3(...a), to = new THREE.Vector3(...b), d = to.clone().sub(from), len = d.length();
     const m = new THREE.Matrix4().compose(from.clone().addScaledVector(d, 0.5), new THREE.Quaternion().setFromUnitVectors(UP, d.normalize()), new THREE.Vector3(1, 1, 1));
-    this.put(new THREE.CylinderGeometry(rb, ra, len, sides, 1, true), look, m);
+    this.put(new THREE.CylinderGeometry(rb, ra, len, this.coarse ? 5 : sides, 1, !this.coarse), look, m);
+    if (this.coarse) return this;
     return this.ball(look, ra, a).ball(look, rb, b);
   }
   /** Bent pipe or hose through several points. */
   hose(look: Look, radius: number, points: V3[]) {
     const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
-    return this.add(new THREE.TubeGeometry(curve, points.length * 3, radius, radius < 0.3 ? 5 : 8), look);
+    return this.add(new THREE.TubeGeometry(curve, points.length * (this.coarse ? 1 : 3), radius, this.coarse ? 3 : radius < 0.3 ? 5 : 8), look);
   }
   /** Turned shape: outline as [radius, height] pairs from bottom to top. */
   lathe(look: Look, outline: [number, number][], at: V3, turn?: V3, size?: V3, sides = 24, from = 0, arc = Math.PI * 2) {
-    return this.add(new THREE.LatheGeometry(outline.map(([r, h]) => new THREE.Vector2(r, h)), sides, from, arc), look, at, turn, size);
+    return this.add(new THREE.LatheGeometry(outline.map(([r, h]) => new THREE.Vector2(r, h)), this.coarse ? Math.min(8, sides) : sides, from, arc), look, at, turn, size);
   }
   /** Flat outline in the x-y plane, thickened along z. */
   plate(look: Look, outline: [number, number][], thick: number, at: V3, turn?: V3) {
-    const g = new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), { depth: thick, bevelEnabled: true, bevelSize: thick * 0.25, bevelThickness: thick * 0.25, bevelSegments: 1 });
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), { depth: thick, bevelEnabled: !this.coarse, bevelSize: thick * 0.25, bevelThickness: thick * 0.25, bevelSegments: 1 });
     g.translate(0, 0, -thick / 2);
     return this.add(g, look, at, turn);
   }
@@ -154,15 +160,26 @@ finish.onBeforeCompile = (s) => {
 
 const cache = new Map<string, THREE.BufferGeometry>();
 
+function bake(name: string, build: (k: Kit) => void, coarse: boolean): THREE.BufferGeometry {
+  const key = coarse ? `${name}~` : name;
+  let g = cache.get(key);
+  if (!g) { const k = new Kit(coarse); build(k); cache.set(key, (g = k.geometry())); }
+  return g;
+}
+
 /** Mesh from a kit that is baked once and shared by everything built under the same name. */
 export function mesh(to: THREE.Object3D, name: string, build: (k: Kit) => void): THREE.Mesh {
-  let g = cache.get(name);
-  if (!g) { const k = new Kit(); build(k); cache.set(name, (g = k.geometry())); }
-  const m = new THREE.Mesh(g, finish);
-  m.userData.solid = finish;
+  const m = new THREE.Mesh(bake(name, build, false), finish);
+  m.userData = { solid: finish, bake: (coarse: boolean) => bake(name, build, coarse) };
   m.castShadow = m.receiveShadow = true;
   to.add(m);
   return m;
+}
+/** Switches a whole model between its close and its distant version. */
+export function coarsen(root: THREE.Object3D, coarse: boolean) {
+  if (!!root.userData.coarse === coarse) return;
+  root.userData.coarse = coarse;
+  root.traverse((o) => { if (o instanceof THREE.Mesh && o.userData.bake) o.geometry = o.userData.bake(coarse); });
 }
 
 export function pivot(to: THREE.Object3D, x: number, y: number, z: number) {
