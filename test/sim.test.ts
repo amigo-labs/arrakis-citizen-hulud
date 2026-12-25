@@ -438,3 +438,28 @@ test("bot-only matches always finish with a sane state", () => {
   }
   expect(sim.time).toBeLessThanOrEqual(MATCH.duration + 1);
 });
+
+describe("bot raid on the Sietch", () => {
+  const inputs = (chargeAt: number, time: number) => {
+    const sim = empty(), bots = new Bots();
+    sim.time = time;
+    sim.chargeAt = chargeAt;
+    const party = (["trooper", "incinerator", "commander"] as const).map((c) => byClass(sim, c));
+    party.forEach((p, i) => put(p, SIETCH.x + 5 + i * 8, SIETCH.y));
+    for (const p of sim.players) if (p.faction === "fremen") p.alive = false;
+    for (let i = 0; i < 2; i++) { bots.step(sim); sim.tick++; }
+    return { sim, party };
+  };
+  test("one raider plants while the others stand guard", () => {
+    const { sim, party } = inputs(0, 500);
+    expect(party.map((p) => sim.input(p).interact)).toEqual([true, false, false]);
+  });
+  test("the party stays at an armed charge after the raid window has closed", () => {
+    const { sim, party } = inputs(620, 601);
+    for (const p of party) {
+      const i = sim.input(p);
+      expect(i.interact).toBe(false);
+      expect(Math.hypot(p.x + i.mx * 40 - SIETCH.x, p.y + i.my * 40 - SIETCH.y)).toBeLessThan(90);
+    }
+  });
+});

@@ -112,7 +112,7 @@ export const GADGET = {
 /** Fortress generator: while it is down, personal shields do not recharge. */
 export const GENERATOR = { hp: 2500, rebuild: 90 };
 
-export const OUTPOST_HP = 11000;
+export const OUTPOST_HP = 11300;
 
 export type WeaponKind =
   | "hitscan" | "projectile" | "melee" | "cone"

@@ -8,6 +8,11 @@ import { canSee, eye, UNIT_RADIUS } from "../sim/combat.ts";
 import type { Player, Sim, Unit } from "../sim/state.ts";
 import { wormSurfaced } from "../sim/worm.ts";
 
+/** The Sietch raid: when it runs, where the party gathers, and how long it waits for stragglers. */
+const RAID = { every: 600, length: 150, muster: { x: SIETCH.x - 420, y: SIETCH.y - 330 }, wait: 45 };
+/** Engineers keep the harvesters alive and recons watch the outposts while the others raid. */
+const raids = (p: Player) => p.faction === "harkonnen" && p.cls !== "engineer" && p.cls !== "recon";
+
 interface Memory { goal: Vec2; until: number; side: number; rallyUntil: number }
 
 const blockedCell = Uint8Array.from({ length: COLS * ROWS }, (_, i) => {
@@ -199,13 +204,24 @@ export class Bots {
     const harvesters = sim.units.filter((u) => u.kind === "harvester");
     const posts = sim.units.filter((u) => u.kind === "outpost");
     const alarm = posts.filter((o) => sim.time - o.hitAt < 10).sort((a, b) => dist(a, p) - dist(b, p))[0];
-    const raiding = (p.cls === "incinerator" || p.cls === "trooper") && sim.time % 600 > 480;
+    const raidT = sim.time % RAID.every - (RAID.every - RAID.length);
+    const raiding = raids(p) && (raidT > 0 || sim.chargeAt > 0 && dist(p, SIETCH) < 500);
 
     let goal: Vec2 = this.orbit(sim, m, posts[p.id % Math.max(1, posts.length)] ?? FORTRESS, 70);
     if (raiding) {
-      goal = SIETCH;
-      if (dist(p, SIETCH) < 40 && sim.chargeAt === 0) input.interact = true;
-      if (sim.chargeAt > 0) goal = this.orbit(sim, m, SIETCH, 90);
+      const party = sim.players.filter((a) => a.alive && raids(a));
+      const inside = party.filter((a) => dist(a, SIETCH) < 330);
+      // Gather outside, then storm the core together.
+      const gathered = party.filter((a) => dist(a, RAID.muster) < 150).length + inside.length;
+      if (sim.chargeAt === 0 && inside.length === 0 && raidT < RAID.wait && gathered < party.length) {
+        goal = this.orbit(sim, m, RAID.muster, 60);
+      } else {
+        goal = SIETCH;
+        // The one closest to the core plants, the others keep the defenders off.
+        const planter = inside.reduce<Player | null>((a, b) => (a && dist(a, SIETCH) <= dist(b, SIETCH) ? a : b), null);
+        if (sim.chargeAt === 0 && planter === p && dist(p, SIETCH) < 40) input.interact = true;
+        else if (dist(p, SIETCH) < 60) goal = this.orbit(sim, m, SIETCH, 40);
+      }
     } else if (alarm && (p.cls === "trooper" || p.cls === "recon")) {
       goal = this.orbit(sim, m, alarm, 75);
     } else if (harvesters.length > 0 && p.cls !== "recon") {
@@ -363,7 +379,7 @@ export class Bots {
 
   private ride(sim: Sim, p: Player, input: Input): Input {
     const w = sim.worm;
-    if (Math.abs(p.balance) > 0.55 && sim.rand() < 0.68) input.mx = -Math.sign(p.balance);
+    if (Math.abs(p.balance) > 0.53 && sim.rand() < 0.7) input.mx = -Math.sign(p.balance);
     // Circle on open sand until the Maker is broken in, then charge the fortress.
     const goal = w.rideTime > 30 ? FORTRESS : { x: 1500, y: 720 };
     input.aim = dist(w, goal) < 150 && goal !== FORTRESS ? w.angle + 1 : this.wormPath(w, w.angle, goal);
