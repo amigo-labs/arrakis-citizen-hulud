@@ -34,6 +34,23 @@ match of each faction.
 Whoever drops out can come back within a minute; a bot plays on meanwhile. After five idle minutes the place is
 given to a bot.
 
+## Desktop client
+
+`desktop/` holds a small Electron program for Windows, macOS and Linux: its own window, full screen with F11, no browser
+shortcuts in the way and the fast graphics chip on laptops. It loads the game from the server it plays on, so it never
+has to be updated together with the server. It starts on the public server; F10 picks another one, for example a
+Docker server on your network, and `--server=192.168.0.5:3000` does the same from the command line.
+
+```sh
+cd desktop
+npm install
+npm start          # run it
+npm run pack       # build the program for this system into desktop/dist
+```
+
+The *Desktop* workflow on GitHub builds all three systems and attaches the files to its run; pushing a tag like `v0.2.0`
+publishes them as a release. The programs are not signed, so Windows and macOS warn at the first start.
+
 ## Host it
 
 **Cloudflare Workers.** `wrangler.jsonc` is ready: every room is a Durable Object, and a small lobby object knows

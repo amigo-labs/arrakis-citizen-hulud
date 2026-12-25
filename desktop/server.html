@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Arrakis: Citizen Hulud</title>
+<style>
+  body { margin: 0; height: 100vh; display: grid; place-items: center; background: #140d08; color: #f0dcc0; font: 17px/1.5 system-ui, sans-serif; }
+  form { width: 26rem; display: grid; gap: 1rem; }
+  h1 { margin: 0; font-weight: 500; letter-spacing: .04em; }
+  p { margin: 0; }
+  #error { color: #ff9d6b; }
+  #error:empty { display: none; }
+  label { display: grid; gap: .4rem; }
+  input, button { font: inherit; padding: .6rem .8rem; border-radius: 4px; }
+  input { background: #241710; color: inherit; border: 1px solid #6b4a30; }
+  button { background: #d98a3d; color: #140d08; border: 0; font-weight: 600; cursor: pointer; }
+  :focus-visible { outline: 2px solid #ffd9a0; outline-offset: 2px; }
+  small { opacity: .75; }
+</style>
+</head>
+<body>
+<form action="https://connect.invalid/">
+  <h1>Choose a server</h1>
+  <p id="error" role="alert"></p>
+  <label>Server address
+    <input id="server" name="server" autofocus autocomplete="off" spellcheck="false" placeholder="arrakis.amigo-labs.dev">
+  </label>
+  <button>Connect</button>
+  <small>Leave the address empty to play online. A server on your own network looks like 192.168.0.5:3000. F10 opens this page again, F11 toggles full screen.</small>
+</form>
+<script>
+  const q = new URLSearchParams(location.search);
+  document.getElementById("server").value = q.get("server") ?? "";
+  document.getElementById("error").textContent = q.get("error") ?? "";
+</script>
+</body>
+</html>
