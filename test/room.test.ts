@@ -48,7 +48,7 @@ describe("room", () => {
       const next = new Room(() => now);
       expect(next.load(room.save())).toBe(true);
       for (const r of [room, next]) {
-        r.sim.finish("worm", "test");
+        r.sim.finish("worm", "The desert has taken its tribute.");
         r.tick(); now += 60_000; r.tick();
         expect(r.sim.end).toBeNull();
         expect(r.sim.players.length).toBe(size);

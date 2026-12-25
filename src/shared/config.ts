@@ -1,3 +1,5 @@
+import type { Key } from "./text.ts";
+
 /** All tuning values. 1 world unit is roughly 1 m; the basin is scaled down from the spec's 3x3 km. */
 
 export type Faction = "harkonnen" | "fremen" | "worm";
@@ -150,7 +152,7 @@ export type WeaponKind =
 export type DamageType = "kinetic" | "slow" | "fire" | "blast";
 
 export interface Weapon {
-  name: string;
+  name: Key;
   kind: WeaponKind;
   dmg: number;
   rate: number;
@@ -167,12 +169,12 @@ export interface Weapon {
 
 export interface ClassDef {
   id: ClassId;
-  name: string;
+  name: Key;
   faction: Faction;
   hp: number;
   primary: Weapon;
   secondary: Weapon;
-  ability: { name: string; cd: number; hint: string };
+  ability: { name: Key; cd: number; hint: Key };
 }
 
 const NONE: Weapon = { name: "-", kind: "mark", dmg: 0, rate: 1, range: 0, type: "slow" };

@@ -1,7 +1,7 @@
 import { GEAR, ORNI } from "../shared/config.ts";
 import { H, W, clamp, dist, ground } from "../shared/map.ts";
 import { fireHitscan, launch } from "./combat.ts";
-import type { Player, Sim, Unit } from "./state.ts";
+import { who, type Player, type Sim, type Unit } from "./state.ts";
 
 export function board(sim: Sim, p: Player): boolean {
   const o = sim.units.find((u) => u.kind === "ornithopter" && !u.pilot && dist(u, p) < ORNI.boardRange + 30);
@@ -10,7 +10,7 @@ export function board(sim: Sim, p: Player): boolean {
   o.timer = ORNI.flightTime;
   p.mount = o.id;
   p.shieldOn = p.air = false;
-  sim.feed.push(`${p.name} takes the controls of the ornithopter`);
+  sim.feed.push(["{0} takes the controls of the ornithopter", who(p)]);
   return true;
 }
 

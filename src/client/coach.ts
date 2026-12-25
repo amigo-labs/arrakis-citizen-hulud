@@ -1,8 +1,10 @@
 import type { Faction } from "../shared/config.ts";
 import { FREIGHTER, SIETCH } from "../shared/map.ts";
 import type { Snapshot } from "../shared/protocol.ts";
+import type { Key } from "../shared/text.ts";
+import { t } from "./lang.ts";
 
-interface Step { text: string; done: (s: Snapshot, from: Snapshot) => boolean }
+interface Step { text: Key; done: (s: Snapshot, from: Snapshot) => boolean }
 
 const moved = (d: number) => (s: Snapshot, from: Snapshot) => Math.hypot(s.you.x - from.you.x, s.you.y - from.you.y) > d;
 const near = (s: Snapshot, p: { x: number; y: number }, d: number) => Math.hypot(s.you.x - p.x, s.you.y - p.y) < d;
@@ -25,7 +27,7 @@ const STEPS: Record<Faction, Step[]> = {
     { text: "Use your class ability with <kbd>F</kbd>.", done: acted(2) },
     { text: "Blue ripples at the edge of the screen show where the sand trembles. Up means straight ahead.", done: (s, from) => from.time - s.time > 9 },
     { text: "Follow a pale marker to a command outpost. All three have to fall. The freighter holds satchels against them.", done: (s) => near(s, FREIGHTER, 90) || s.units.some((u) => u.kind === "outpost" && near(s, u, 260)) },
-    { text: `Or ride Shai-Hulud: two Sandriders latch on with <kbd>F</kbd> and steer him into the fortress. Your Sietch lies in the south-east.`, done: (s) => s.you.riding || near(s, SIETCH, 10) },
+    { text: "Or ride Shai-Hulud: two Sandriders latch on with <kbd>F</kbd> and steer him into the fortress. Your Sietch lies in the south-east.", done: (s) => s.you.riding || near(s, SIETCH, 10) },
   ],
   worm: [
     { text: "You feel the desert instead of seeing it. Steer by turning the view with the mouse.", done: moved(260) },
@@ -71,7 +73,7 @@ export class Coach {
   private show() {
     const s = STEPS[this.faction];
     this.el.hidden = !this.active;
-    if (this.active) this.el.innerHTML = `<b>${this.step + 1} / ${s.length}</b><span>${s[this.step].text}</span><small><kbd>H</kbd> hides the lessons</small>`;
+    if (this.active) this.el.innerHTML = `<b>${this.step + 1} / ${s.length}</b><span>${t(s[this.step].text)}</span><small><kbd>H</kbd> ${t("hides the lessons")}</small>`;
   }
 
   update(s: Snapshot, now: number) {

@@ -1,4 +1,5 @@
 import type { Report } from "../shared/protocol.ts";
+import { known, t } from "./lang.ts";
 
 /** Which build and hardware a problem came from. Never contains the player's name. */
 const about = { gpu: "unknown", state: () => "" };
@@ -8,8 +9,8 @@ export async function send(r: Report): Promise<string | null> {
   try {
     const res = await fetch("/api/report", { method: "POST", body: JSON.stringify(r), keepalive: true });
     if (res.ok) return null;
-    return ((await res.json()) as { error?: string }).error ?? "That did not work. Please try again.";
-  } catch { return "The server does not answer. Please try again."; }
+    return known(((await res.json()) as { error?: string }).error ?? "That did not work. Please try again.");
+  } catch { return t("The server does not answer. Please try again."); }
 }
 
 export function reportError(message: string, stack = "") {
@@ -48,20 +49,20 @@ export class Feedback {
       const f = new FormData(this.form), text = String(f.get("text") ?? "").trim();
       const fun = Number(f.get("fun") ?? 0), fair = Number(f.get("fair") ?? 0);
       const note = this.form.querySelector("output")!;
-      if (!fun && !fair && !text) { note.textContent = "Pick a number or write a comment first."; return; }
+      if (!fun && !fair && !text) { note.textContent = t("Pick a number or write a comment first."); return; }
       const button = this.form.querySelector("button")!;
       button.disabled = true;
       const problem = await send({ kind: "feedback", fun, fair, text, ...this.context() });
       button.disabled = false;
       if (problem) note.textContent = problem;
-      else { this.reset(); this.form.querySelector("output")!.textContent = "Thank you! Your feedback has arrived."; }
+      else { this.reset(); this.form.querySelector("output")!.textContent = t("Thank you! Your feedback has arrived."); }
     };
   }
 
   private reset() {
     this.form.innerHTML = QUESTIONS.map(([id, text, low, high]) =>
-      `<fieldset><legend>${text}</legend><span>${low}</span>${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="${id}" value="${n}"><b>${n}</b></label>`).join("")}<span>${high}</span></fieldset>`).join("")
-      + `<textarea name="text" maxlength="1000" rows="3" aria-label="Comment" placeholder="What should change? What went wrong?"></textarea>
-         <div><button>Send feedback</button><output></output></div>`;
+      `<fieldset><legend>${t(text)}</legend><span>${t(low)}</span>${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="${id}" value="${n}"><b>${n}</b></label>`).join("")}<span>${t(high)}</span></fieldset>`).join("")
+      + `<textarea name="text" maxlength="1000" rows="3" aria-label="${t("Comment")}" placeholder="${t("What should change? What went wrong?")}"></textarea>
+         <div><button>${t("Send feedback")}</button><output></output></div>`;
   }
 }

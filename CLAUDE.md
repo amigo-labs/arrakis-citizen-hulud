@@ -12,7 +12,7 @@ We are building **Track A**, which has grown into a 3D browser game (Three.js). 
 - `bun scripts/load.ts [url] [seconds]`: 12 simulated clients, prints tick rate and latency
 
 ## Layout
-- `src/shared/`: `config.ts` (every tuning value and the class table), `map.ts` (terrain, walls, line of sight), `move.ts` (infantry movement, used by server and client prediction), `protocol.ts` (messages)
+- `src/shared/`: `config.ts` (every tuning value and the class table), `map.ts` (terrain, walls, line of sight), `move.ts` (infantry movement, used by server and client prediction), `protocol.ts` (messages), `lang/de.ts` (German)
 - `src/sim/`: authoritative rules without I/O. `step.ts` runs a tick; `combat.ts`, `worm.ts`, `economy.ts`, `flight.ts` hold the systems
 - `src/server/`: `room.ts` (seats, input queue, restart), `directory.ts` (room codes, statistics), `api.ts` (everything under `/api/`, shared by both hosts), `reports.ts` (feedback, client errors, frame rates), `allowance.ts` (keeps the Cloudflare test server inside the free plan), `view.ts` (per-player snapshots), `bots.ts`, `nav.ts` (labyrinth paths). Hosts: `index.ts` (Bun, Docker) and `worker.ts` (Cloudflare Durable Objects)
 - `src/client/`: `main.ts` (menu, input, frame loop), `net.ts` (prediction, interpolation, reconnect), `coach.ts` (lessons), `hud.ts`, audio; `view/` is the 3D scene: `kit.ts` bakes shapes into one mesh per moving part, `sculpt.ts` models organic shapes that `work()` finishes bit by bit between frames, `face.ts` makes heads, `soldier.ts`, `models.ts`, `worm.ts` and `landmarks.ts` use it; `relief.ts` adds ledges to steep rock in the picture only (rules use the smooth `ground()`); `light.ts` (ambient occlusion, sunlight in dust, soft shadows) and `post.ts` (glow, grading) work at high quality, and custom shaders pass colours through its `display()`
@@ -28,6 +28,7 @@ We are building **Track A**, which has grown into a 3D browser game (Three.js). 
 - Everything in `src/server` except `index.ts` must run in Bun and in Cloudflare Workers: web APIs only.
 - `move.ts` must stay deterministic and free of server state, or prediction drifts (`test/net.test.ts`).
 - World axes: x east, y south, z up. Three.js uses (x, z, y).
+- Every text a player sees goes through `t()` (`src/client/lang.ts`) and needs an entry in `lang/de.ts`; the type check finds missing ones. The server and the simulation send the English wording and its values (`Text` in `src/shared/text.ts`), never a finished sentence.
 - Use `sim.rand()` in `src/sim`, never `Math.random()`, so matches stay reproducible. Scale continuous effects by `dt`.
 - Rerun `bun run balance 80` after changing tuning values or bot behaviour, also with `--size=5`, `8` and `14`. Goals per size are in `GOALS` (`config.ts`).
 - Commit messages are Conventional Commits (`feat`, `fix`, `docs`, ...): release-please turns `feat` and `fix` into the version and the changelog, so write those for players. Never edit versions or `CHANGELOG.md` by hand.

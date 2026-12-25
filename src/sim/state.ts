@@ -6,6 +6,10 @@ import { CELL, COLS, FORTRESS, H, OUTPOST_SITES, ROWS, SIETCH, W, clamp, ground,
 import {
   emptyInput, type DeviceKind, type Fx, type GameEnd, type Input, type ScoreRow, type UnitKind, type WormState,
 } from "../shared/protocol.ts";
+import type { Key, Text, Value } from "../shared/text.ts";
+
+/** A name for messages. Bots are called like their class, which each player reads in their own language. */
+export const who = (p: Player): Value => (p.bot ? [p.name as Key] : p.name);
 
 export interface Player {
   id: number; name: string; faction: Faction; cls: ClassId; nextCls: ClassId; bot: boolean;
@@ -90,7 +94,7 @@ export class Sim {
   generatorAt = 0;
   storm: { x: number; y: number; r: number } | null = null;
   fx: Fx[] = [];
-  feed: string[] = [];
+  feed: Text[] = [];
   end: GameEnd | null = null;
   private nextId = 100;
   private seed: number;
@@ -223,25 +227,26 @@ export class Sim {
     return this.vibration[gy * COLS + gx];
   }
 
-  finish(winner: Faction, reason: string) {
+  finish(winner: Faction, reason: Key) {
     if (this.end) return;
     const awards: GameEnd["awards"] = [];
     const best = (list: Player[], score: (p: Player) => number) =>
       list.reduce<Player | null>((b, p) => (score(p) > (b ? score(b) : 0) ? p : b), null);
     const butcher = best(this.players.filter((p) => p.faction === "harkonnen"), (p) => p.stats.kills);
-    if (butcher) awards.push({ title: "Butcher of Sietch Tabr", name: butcher.name, detail: `${butcher.stats.kills} Fremen eliminated` });
+    if (butcher) awards.push({ title: "Butcher of Sietch Tabr", name: who(butcher), detail: ["{0} Fremen eliminated", butcher.stats.kills] });
     const silent = best(this.players.filter((p) => p.faction === "fremen"), (p) => Math.max(p.stats.hidden, p.stats.ride));
     if (silent) awards.push({
-      title: "Silent Rider", name: silent.name,
+      title: "Silent Rider", name: who(silent),
       detail: silent.stats.ride > silent.stats.hidden
-        ? `${Math.round(silent.stats.ride)} s on the back of the Maker`
-        : `${Math.round(silent.stats.hidden)} s unseen by any Harkonnen`,
+        ? ["{0} s on the back of the Maker", Math.round(silent.stats.ride)]
+        : ["{0} s unseen by any Harkonnen", Math.round(silent.stats.hidden)],
     });
     if (this.worm.bestBreach > 0) {
       const w = this.players.find((p) => p.faction === "worm")!;
       awards.push({
-        title: "Glutton of the Deep Desert", name: w.name,
-        detail: `${this.worm.bestBreach} harvester${this.worm.bestBreach > 1 ? "s" : ""} in a single breach, ${this.worm.harvesters} in total`,
+        title: "Glutton of the Deep Desert", name: who(w),
+        detail: this.worm.bestBreach === 1 ? ["One harvester in a single breach, {0} in total", this.worm.harvesters]
+          : ["{0} harvesters in a single breach, {1} in total", this.worm.bestBreach, this.worm.harvesters],
       });
     }
     this.end = { winner, reason, awards, board: this.board() };

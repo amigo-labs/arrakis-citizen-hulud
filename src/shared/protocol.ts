@@ -1,4 +1,5 @@
 import type { ClassId, Faction } from "./config.ts";
+import type { Key, Text, Value } from "./text.ts";
 
 export interface Input {
   mx: number; my: number;
@@ -173,8 +174,8 @@ export type QuickAnswer =
 export interface GameEnd {
   board: ScoreRow[];
   winner: Faction;
-  reason: string;
-  awards: { title: string; name: string; detail: string }[];
+  reason: Key;
+  awards: { title: Key; name: Value; detail: Text }[];
 }
 
 export type ServerMsg =
@@ -185,8 +186,8 @@ export type ServerMsg =
    *  or another tab took it over. */
   | { t: "expired"; why?: "idle" | "replaced" | "spent" }
   | { t: "board"; rows: ScoreRow[] }
-  | { t: "error"; msg: string }
-  | { t: "feed"; msg: string }
+  | { t: "error"; msg: Text }
+  | { t: "feed"; msg: Text }
   | { t: "call"; kind: CallKind; x: number; y: number; id: number; name: string }
   | { t: "start" }
   | { t: "end"; end: GameEnd; restartIn: number; last?: boolean };

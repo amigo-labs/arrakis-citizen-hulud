@@ -30,7 +30,8 @@ function open() {
   });
   const web = win.webContents;
   const play = () => { win.loadURL(server).catch(() => { /* did-fail-load shows the server page */ }); };
-  const choose = (error = "") => win.loadFile(PAGE, { query: { server: server === OFFICIAL ? "" : server, error } });
+  /** `error` is a key of the texts on the server page. */
+  const choose = (error = "", host = "") => win.loadFile(PAGE, { query: { server: server === OFFICIAL ? "" : server, error, host } });
 
   web.on("before-input-event", (e, key) => {
     if (key.type !== "keyDown" || key.isAutoRepeat) return;
@@ -43,14 +44,14 @@ function open() {
     // -3 means that another navigation took over.
     if (!mainFrame || code === -3 || !url.startsWith("http")) return;
     // Loading the next page from within this event leaves a window that never paints again.
-    setTimeout(() => { if (!win.isDestroyed()) choose(`No answer from ${new URL(url).host}.`); }, 100);
+    setTimeout(() => { if (!win.isDestroyed()) choose("silent", new URL(url).host); }, 100);
   });
   web.on("will-navigate", (e, url) => {
     if (web.getURL().startsWith("file:")) {
       // The form on the server page: it has no other way to talk to this process.
       e.preventDefault();
       const next = serverOrigin(new URL(url).searchParams.get("server"));
-      if (!next) return choose("This is not a server address.");
+      if (!next) return choose("address");
       save(server = next);
       return play();
     }

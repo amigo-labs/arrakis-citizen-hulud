@@ -10,7 +10,7 @@ warriors who strike from hiding, and a single player who *is* the worm.
 ### [Download for Windows, macOS and Linux](https://github.com/amigo-labs/arrakis-citizen-hulud/releases/latest) · [Try it in your browser](https://arrakis.amigo-labs.dev)
 
 Free, without an account. You need a computer with a keyboard and a mouse. Bots fill every empty place, so you can
-start alone at any time.
+start alone at any time. The game speaks English and German and follows the language of your browser or system.
 
 ## Choose your side
 
@@ -72,7 +72,7 @@ Fremen). The goals adapt to the number, and the menu shows them.
 
 - **Ornithopter:** Space climbs, Shift descends, the mouse buttons fire, E bails out.
 - **Call your team:** C look here, V danger, X help me, B on my way.
-- **Everything else:** Tab scoreboard, Esc settings, M mute, H hide the lessons.
+- **Everything else:** Tab scoreboard, Esc settings (also the language), M mute, H hide the lessons.
 
 ## Classes
 
