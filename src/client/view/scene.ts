@@ -421,10 +421,10 @@ export class Scene {
   }
 
   /** Where the crosshair points: the first body, wall or dune along the camera ray. */
-  aimPoint(s: Snapshot, view: View): Vec3 {
+  aimPoint(s: Snapshot, view: View, far = 760): Vec3 {
     const c = this.camera.position, cp = Math.cos(view.pitch);
     const d: Vec3 = { x: Math.cos(view.yaw) * cp, y: Math.sin(view.yaw) * cp, z: Math.sin(view.pitch) };
-    const from: Vec3 = { x: c.x, y: c.z, z: c.y }, far = 760;
+    const from: Vec3 = { x: c.x, y: c.z, z: c.y };
     const at = (t: number): Vec3 => ({ x: from.x + d.x * t, y: from.y + d.y * t, z: from.z + d.z * t });
     let best = traceWorld(from, at(far)) * far;
     // Nothing between the camera and the player may catch the ray.

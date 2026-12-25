@@ -14,12 +14,13 @@ We are building **Track A**, which has grown into a 3D browser game (Three.js). 
 ## Layout
 - `src/shared/`: `config.ts` (every tuning value and the class table), `map.ts` (terrain, walls, line of sight), `move.ts` (infantry movement, used by server and client prediction), `protocol.ts` (messages)
 - `src/sim/`: authoritative rules without I/O. `step.ts` runs a tick; `combat.ts`, `worm.ts`, `economy.ts`, `flight.ts` hold the systems
-- `src/server/`: `room.ts` (seats, input queue, restart), `directory.ts` (room codes, statistics), `view.ts` (per-player snapshots), `bots.ts`, `nav.ts` (labyrinth paths). Hosts: `index.ts` (Bun, Docker) and `worker.ts` (Cloudflare Durable Objects)
+- `src/server/`: `room.ts` (seats, input queue, restart), `directory.ts` (room codes, statistics), `api.ts` (everything under `/api/`, shared by both hosts), `reports.ts` (feedback, client errors, frame rates), `view.ts` (per-player snapshots), `bots.ts`, `nav.ts` (labyrinth paths). Hosts: `index.ts` (Bun, Docker) and `worker.ts` (Cloudflare Durable Objects)
 - `src/client/`: `main.ts` (menu, input, frame loop), `net.ts` (prediction, interpolation, reconnect), `coach.ts` (lessons), `hud.ts`, audio; `view/` is the 3D scene
 
 ## Rules
 - The server is authoritative. Clients send only `Input`; `parse()` in `room.ts` rebuilds every message field by field.
 - Asymmetric information is the game: anything a faction must not know is left out in `view.ts`, never just hidden in the client. Add a test in `test/room.test.ts`.
+- Running matches are stored and reloaded across deployments. Raise `SAVE_VERSION` in `state.ts` whenever fields of `Sim`, `Player`, `Unit` or `Worm` change.
 - Bots may only use what their faction can perceive.
 - Everything in `src/server` except `index.ts` must run in Bun and in Cloudflare Workers: web APIs only.
 - `move.ts` must stay deterministic and free of server state, or prediction drifts (`test/net.test.ts`).

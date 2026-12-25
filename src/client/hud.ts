@@ -127,13 +127,13 @@ export function showBoard(rows: ScoreRow[] | null, me = 0) {
 }
 
 export function showChronicle(end: GameEnd | null, restartIn = 0, me = 0) {
-  const el = $("chronicle");
+  const el = $("chronicle"), story = $("story");
   el.hidden = !end;
   if (!end) return;
   const title = { harkonnen: "House Harkonnen prevails", fremen: "The Fremen prevail", worm: "Shai-Hulud prevails" }[end.winner];
-  el.innerHTML = `<h2>${title}</h2><p>${esc(end.reason)}</p><div class="awards">`
+  story.innerHTML = `<h2>${title}</h2><p>${esc(end.reason)}</p><p id="countdown"></p><div class="awards">`
     + end.awards.map((a) => `<div><q>${esc(a.title)}</q><br>${esc(a.name)}: ${esc(a.detail)}</div>`).join("")
-    + `</div><div class="tables">${table(end.board, me)}</div><p id="countdown"></p>`;
+    + `</div><div class="tables">${table(end.board, me)}</div>`;
   const until = Date.now() + restartIn * 1000;
   const tick = () => {
     const line = document.getElementById("countdown");
@@ -153,6 +153,7 @@ export function showStats(s: Stats) {
   const total = Object.values(TEAM_SIZE).reduce((a, b) => a + b);
   $("statsbody").innerHTML = `<p>${s.matches} ${s.matches === 1 ? "match" : "matches"}, ${Math.round(s.minutes / s.matches)} minutes on average</p>`
     + (Object.keys(NAMES) as Faction[]).map((f) => `<div class="win" data-faction="${f}"><span>${NAMES[f]}</span><i style="--v:${pct(f) / 100}"></i><b>${pct(f)}%</b></div>`).join("")
+    + (s.versus.matches ? `<p>With people on at least two sides (${s.versus.matches}): ${(Object.keys(NAMES) as Faction[]).map((f) => `${NAMES[f]} ${Math.round((s.versus.wins[f] / s.versus.matches) * 100)}%`).join(", ")}</p>` : "")
     + `<table><thead><tr><th>Class</th><th>Kills</th><th>Deaths</th></tr></thead><tbody>`
     + Object.entries(s.classes).sort((a, b) => b[1]!.kills - a[1]!.kills).map(([c, v]) => `<tr><td>${CLASSES[c as keyof typeof CLASSES].name}</td><td>${v!.kills}</td><td>${v!.deaths}</td></tr>`).join("")
     + `</tbody></table><p>Latest: ${s.recent.slice(0, 5).map((r) => `${NAMES[r.winner]} (${Math.round(r.minutes)} min, ${r.humans} of ${total} human)`).join(" · ")}</p>`;

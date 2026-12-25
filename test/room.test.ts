@@ -12,6 +12,7 @@ class Fake implements Client {
   send(m: ServerMsg) { this.log.push(m); }
   last<T extends ServerMsg["t"]>(t: T) { return this.log.findLast((m) => m.t === t) as Extract<ServerMsg, { t: T }> | undefined; }
 }
+const code = (a: object) => (a as { code: string }).code;
 const join = (room: Room, faction: string, cls?: string) => {
   const c = new Fake();
   room.add(c);
@@ -105,16 +106,16 @@ describe("room", () => {
   test("a waiting host keeps a private room listed, until they have clearly gone", () => {
     let now = 0;
     const d = new Directory(5, () => now), room = new Room(() => now);
-    const code = d.create(false)!;
-    room.onChange = () => d.report(code, room.free(), room.humans);
+    const id = code(d.create(false));
+    room.onChange = () => d.report(id, room.free(), room.humans);
     const c = new Fake();
     room.add(c);
     for (; now < 900_000; now += 60_000) room.upkeep();
-    expect(d.has(code)).toBe(true);
+    expect(d.has(id)).toBe(true);
     for (; now < 2_400_000; now += 60_000) room.upkeep();
     expect(c.last("expired")).toBeDefined();
     expect(room.inUse).toBe(false);
-    expect(d.has(code)).toBe(false);
+    expect(d.has(id)).toBe(false);
   });
   test("drops floods of messages", () => {
     const room = new Room(() => 1000);
@@ -159,25 +160,26 @@ describe("room", () => {
 describe("directory", () => {
   test("quick play fills the busiest open room and skips private and full ones", () => {
     const d = new Directory();
-    const hidden = d.create(false)!, a = d.quick("fremen")!;
+    const hidden = code(d.create(false)), a = code(d.quick("fremen"));
     expect(a).not.toBe(hidden);
-    const b = d.create(true)!;
+    const b = code(d.create(true));
     d.report(b, { harkonnen: 1, fremen: 6, worm: 0 }, 5);
-    expect(d.quick("fremen")).toBe(b);
-    expect(d.quick("worm")).toBe(a);
+    expect(code(d.quick("fremen"))).toBe(b);
+    expect(d.quick("worm")).toEqual({ offer: { code: b, free: { harkonnen: 1, fremen: 6, worm: 0 }, humans: 5 } });
+    expect(code(d.quick("worm", "", true))).toBe(a);
     d.report(b, { harkonnen: 0, fremen: 0, worm: 0 }, 12);
-    expect(d.quick("fremen")).toBe(a);
+    expect(code(d.quick("fremen"))).toBe(a);
   });
   test("forgets abandoned rooms and refuses more than the limit", () => {
     let now = 0;
     const d = new Directory(2, () => now);
-    const code = d.create(false)!;
+    const id = code(d.create(false));
     d.create(false);
-    expect(CODE.test(code)).toBe(true);
-    expect(d.create(false)).toBeNull();
+    expect(CODE.test(id)).toBe(true);
+    expect(d.create(false)).toEqual({ refused: "full" });
     now = 700_000;
-    expect(d.has(code)).toBe(false);
-    expect(d.create(false)).not.toBeNull();
+    expect(d.has(id)).toBe(false);
+    expect(d.create(false)).toHaveProperty("code");
   });
 });
 

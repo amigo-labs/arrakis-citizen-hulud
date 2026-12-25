@@ -1,6 +1,7 @@
 import { CLASSES, DT, MATCH, ROSTER, type ClassId, type Faction } from "../shared/config.ts";
-import { emptyInput, type ClientMsg, type Input, type MatchRecord, type ServerMsg } from "../shared/protocol.ts";
-import { Sim, type Player } from "../sim/state.ts";
+import { CALLS, emptyInput, type CallKind, type ClientMsg, type Input, type MatchRecord, type ServerMsg } from "../shared/protocol.ts";
+import { SAVE_VERSION, Sim, type Player } from "../sim/state.ts";
+import { H, W } from "../shared/map.ts";
 import { stepSim } from "../sim/step.ts";
 import { Bots } from "./bots.ts";
 import { snapshotFor } from "./view.ts";
@@ -18,13 +19,23 @@ export interface Client {
 }
 
 /** A seat survives its connection for a while, so a dropped player can come back. */
-interface Seat { token: string; playerId: number; name: string; client: Client | null; until: number; activeAt: number; last: string }
+interface Seat { token: string; playerId: number; name: string; client: Client | null; until: number; activeAt: number; last: string; calls?: number[] }
 
+/** Everything needed to carry on after the server was replaced. */
+interface Saved { v: number; at: number; restartAt: number; sim: object; seats: { token: string; playerId: number; name: string }[] }
+
+const SAVE_EVERY = 5000;
+/** A match nobody could return to for this long is over. */
+const SAVE_MAX_AGE = 600_000;
+/** Ticks that may fail in a row before the match is given up. */
+const MAX_FAILURES = 40;
 const SEAT_GRACE = 60_000;
 const QUEUE_MAX = 4;
 const RATE = 60;
 /** Seats of people who left the keyboard go back to a bot. */
 const AFK = 300_000;
+const CALL_WINDOW = 8000;
+const CALL_MAX = 4;
 const LOOKING = 1_200_000;
 
 /**
@@ -36,6 +47,11 @@ export class Room {
   onRecord: (r: MatchRecord) => void = () => {};
   /** Occupancy changed (for the public room list). */
   onChange: () => void = () => {};
+  /** Called every few seconds with the state to store, and with null when the match is over for everyone. */
+  onSave: (data: string | null) => void = () => {};
+  onError: (e: unknown) => void = () => {};
+  private savedAt = 0;
+  private failures = 0;
   private bots = new Bots();
   private clients = new Set<Client>();
   private seats = new Map<string, Seat>();
@@ -50,6 +66,7 @@ export class Room {
     c.since = this.now();
     this.clients.add(c);
     c.send(this.lobby());
+    this.onChange();
   }
 
   /** The connection is gone; the seat stays reserved for a grace period while a bot plays on. */
@@ -84,6 +101,33 @@ export class Room {
     if (this.inUse) this.onChange();
   }
 
+  save(): string {
+    const seats = [...this.seats.values()].map(({ token, playerId, name }) => ({ token, playerId, name }));
+    const data: Saved = { v: SAVE_VERSION, at: this.now(), restartAt: this.restartAt, sim: this.sim.save(), seats };
+    return JSON.stringify(data);
+  }
+
+  /** Bots take over until the players are back, who get the usual time for it. */
+  load(raw: string): boolean {
+    const d = JSON.parse(raw) as Saved;
+    if (d.v !== SAVE_VERSION || !d.seats.length || this.now() - d.at > SAVE_MAX_AGE) return false;
+    this.sim = Sim.load(d.sim);
+    this.restartAt = d.restartAt;
+    for (const p of this.sim.players) if (!p.bot) this.toBot(p.id);
+    for (const s of d.seats) {
+      this.seats.set(s.token, { ...s, client: null, until: this.now() + SEAT_GRACE, activeAt: this.now(), last: "" });
+      this.toBot(s.playerId, s.name);
+    }
+    return true;
+  }
+
+  /** Forgets a match that could not be restored. */
+  discard() {
+    this.seats.clear();
+    this.sim = new Sim(this.now());
+    this.bots = new Bots();
+  }
+
   get humans() {
     return this.seats.size;
   }
@@ -116,6 +160,7 @@ export class Room {
 
   private drop(seat: Seat) {
     this.seats.delete(seat.token);
+    if (this.seats.size === 0) this.onSave(null);
     this.toBot(seat.playerId);
     if (seat.client) { seat.client.playerId = 0; seat.client.token = ""; }
   }
@@ -144,6 +189,8 @@ export class Room {
     if (msg.t === "leave") {
       this.drop(seat);
       this.changed();
+    } else if (msg.t === "call") {
+      this.call(seat, msg.kind, msg.x, msg.y);
     } else if (msg.t === "class") {
       const p = this.sim.player(c.playerId);
       if (p && CLASSES[msg.cls].faction === p.faction) p.nextCls = msg.cls;
@@ -156,6 +203,18 @@ export class Room {
       // A burst after a hiccup must not turn into permanent delay.
       if (q.length > QUEUE_MAX) q.splice(0, q.length - 2);
       this.queues.set(c.playerId, q);
+    }
+  }
+
+  /** Reaches the people on the same side and nobody else. */
+  private call(seat: Seat, kind: CallKind, x: number, y: number) {
+    const p = this.sim.player(seat.playerId), now = this.now();
+    seat.calls = (seat.calls ?? []).filter((t) => now - t < CALL_WINDOW);
+    if (!p?.alive || p.faction === "worm" || seat.calls.length >= CALL_MAX) return;
+    seat.calls.push(now);
+    if (kind === "help" || kind === "coming") { x = p.x; y = p.y; }
+    for (const s of this.seated()) {
+      if (this.sim.player(s.playerId)?.faction === p.faction) s.client!.send({ t: "call", kind, x: Math.round(x), y: Math.round(y), id: p.id, name: p.name });
     }
   }
 
@@ -211,6 +270,7 @@ export class Room {
     seat.client!.send({ t: "joined", id: p.id, faction: p.faction, cls, token: seat.token, name: seat.name });
     seat.client!.send({ t: "board", rows: this.sim.board() });
     if (this.sim.end) this.sendEnd(seat.client!);
+    this.savedAt = 0;
     this.changed();
   }
 
@@ -257,6 +317,7 @@ export class Room {
       this.changed();
     }
     if (this.seats.size === 0) return;
+    if (now - this.savedAt >= SAVE_EVERY) { this.savedAt = now; this.onSave(this.save()); }
     if (this.sim.end) {
       if (now >= this.restartAt) this.reset();
       return;
@@ -275,6 +336,16 @@ export class Room {
       this.restartAt = now + MATCH.restartDelay * 1000;
       for (const s of this.seated()) this.sendEnd(s.client!);
       this.onRecord(this.record());
+    }
+  }
+
+  /** One tick that cannot take the server down; a match that keeps failing starts over. */
+  safeTick() {
+    try { this.tick(); this.failures = 0; } catch (e) {
+      if (this.failures++ === 0) this.onError(e);
+      if (this.failures < MAX_FAILURES) return;
+      this.failures = 0;
+      this.reset();
     }
   }
 
@@ -308,8 +379,7 @@ export function drive(room: Room, now: () => number = Date.now) {
     if (now() - last > 6 * step) last = now() - step;
     while (now() - last >= step) {
       last += step;
-      // One broken match must not take the other rooms down with it.
-      try { room.tick(); } catch (e) { console.error("Tick failed:", e); }
+      room.safeTick();
     }
     if (room.idle && timer) { clearInterval(timer); timer = null; }
   };
@@ -338,6 +408,9 @@ export function parse(raw: string): ClientMsg | null {
   }
   if (m.t === "resume") return typeof m.token === "string" ? { t: "resume", token: m.token } : null;
   if (m.t === "leave") return { t: "leave" };
+  if (m.t === "call") {
+    return typeof m.kind === "string" && Object.hasOwn(CALLS, m.kind) ? { t: "call", kind: m.kind as CallKind, x: num(m.x, 0, W), y: num(m.y, 0, H) } : null;
+  }
   if (m.t === "class") return cls && { t: "class", cls };
   if (m.t === "input" && m.i && typeof m.i === "object") {
     const i = m.i;
