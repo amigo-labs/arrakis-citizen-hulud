@@ -1,4 +1,4 @@
-import { CLASSES, MATCH, ORNI, TEAM_SIZE, type Faction } from "../shared/config.ts";
+import { CLASSES, MATCH, ORNI, SIZE, type Faction, type Goals } from "../shared/config.ts";
 import { SIETCH, isRock, nearest } from "../shared/map.ts";
 import type { GameEnd, ScoreRow, Snapshot, Stats } from "../shared/protocol.ts";
 
@@ -26,16 +26,15 @@ function rockDistance(x: number, y: number): number {
 
 const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
-export function updateHud(s: Snapshot) {
+export function updateHud(s: Snapshot, goals: Goals) {
   const { you, score } = s;
   const def = CLASSES[you.cls];
   $("clock").textContent = mmss(s.time);
-  const quota = `Spice ${score.quota.toLocaleString("en")} / ${MATCH.quota.toLocaleString("en")}`;
-  const d = MATCH.devour;
+  const quota = `Spice ${score.quota.toLocaleString("en")} / ${goals.quota.toLocaleString("en")}`;
   setHtml("objective",
     you.faction === "harkonnen" ? `${quota} · Outposts ${score.outposts} / 3 · Worm stage ${score.wormStage}`
     : you.faction === "fremen" ? `Outposts standing ${score.outposts} / 3${score.ride > 0 ? ` · Ride ${Math.floor(score.ride)} / ${MATCH.rideToWin} s` : ""} · ${quota}`
-    : `Soldiers ${score.soldiers} / ${d.soldiers} · Harvesters ${score.harvesters} / ${d.harvesters} · Ornithopters ${score.ornithopters} / ${d.ornithopters} · ${quota}`);
+    : `Soldiers ${score.soldiers} / ${goals.soldiers} · Harvesters ${score.harvesters} / ${MATCH.devourHarvesters}${goals.ornithopters ? ` · Ornithopters ${score.ornithopters} / ${goals.ornithopters}` : ""} · ${quota}`);
 
   if (you.faction === "worm" && s.wormSelf) {
     const w = s.wormSelf;
@@ -150,11 +149,10 @@ export function showStats(s: Stats) {
   el.hidden = s.matches === 0;
   if (!s.matches) return;
   const pct = (f: Faction) => Math.round((s.wins[f] / s.matches) * 100);
-  const total = Object.values(TEAM_SIZE).reduce((a, b) => a + b);
   $("statsbody").innerHTML = `<p>${s.matches} ${s.matches === 1 ? "match" : "matches"}, ${Math.round(s.minutes / s.matches)} minutes on average</p>`
     + (Object.keys(NAMES) as Faction[]).map((f) => `<div class="win" data-faction="${f}"><span>${NAMES[f]}</span><i style="--v:${pct(f) / 100}"></i><b>${pct(f)}%</b></div>`).join("")
     + (s.versus.matches ? `<p>With people on at least two sides (${s.versus.matches}): ${(Object.keys(NAMES) as Faction[]).map((f) => `${NAMES[f]} ${Math.round((s.versus.wins[f] / s.versus.matches) * 100)}%`).join(", ")}</p>` : "")
     + `<table><thead><tr><th>Class</th><th>Kills</th><th>Deaths</th></tr></thead><tbody>`
     + Object.entries(s.classes).sort((a, b) => b[1]!.kills - a[1]!.kills).map(([c, v]) => `<tr><td>${CLASSES[c as keyof typeof CLASSES].name}</td><td>${v!.kills}</td><td>${v!.deaths}</td></tr>`).join("")
-    + `</tbody></table><p>Latest: ${s.recent.slice(0, 5).map((r) => `${NAMES[r.winner]} (${Math.round(r.minutes)} min, ${r.humans} of ${total} human)`).join(" · ")}</p>`;
+    + `</tbody></table><p>Latest: ${s.recent.slice(0, 5).map((r) => `${NAMES[r.winner]} (${Math.round(r.minutes)} min, ${r.humans} of ${r.size ?? SIZE.standard} human)`).join(" · ")}</p>`;
 }

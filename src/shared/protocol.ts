@@ -138,6 +138,8 @@ export interface ScoreRow {
 /** One finished match, without anything that identifies a player. */
 export interface MatchRecord {
   at: string; winner: Faction; reason: string; minutes: number;
+  /** Participants including bots. */
+  size: number;
   humans: Record<Faction, number>;
   quota: number; outpostsLeft: number;
   soldiersEaten: number; harvestersEaten: number; ornithoptersEaten: number;
@@ -149,7 +151,7 @@ export interface Stats {
   minutes: number;
   wins: Record<Faction, number>;
   classes: Partial<Record<ClassId, { kills: number; deaths: number }>>;
-  recent: { at: string; winner: Faction; minutes: number; humans: number }[];
+  recent: { at: string; winner: Faction; minutes: number; humans: number; size?: number }[];
   /** Only matches with people on at least two sides: these tell something about balance. */
   versus: { matches: number; wins: Record<Faction, number> };
 }
@@ -175,7 +177,7 @@ export interface GameEnd {
 
 export type ServerMsg =
   | Snapshot
-  | { t: "lobby"; free: Record<Faction, number>; humans: number }
+  | { t: "lobby"; free: Record<Faction, number>; humans: number; size: number }
   | { t: "joined"; id: number; faction: Faction; cls: ClassId; token: string; name: string }
   /** The seat is gone: the resume token is too old, its owner was idle for too long,
    *  or another tab took it over. */

@@ -18,6 +18,7 @@ Start: `bun install && bun run start`, dann http://localhost:3000.
 
 ## 3. Mit Freunden
 - [ ] Privaten Raum erstellen, Link verschicken, zu zweit in verschiedenen Fraktionen spielen.
+- [ ] Beim Erstellen eine kleine Runde wählen (5 bis 14 Teilnehmer). Ist sie auch zu fünft spannend?
 - [ ] Seite mitten im Spiel neu laden: Man landet wieder auf dem eigenen Platz.
 - [ ] Eine ganze Runde bis zur Chronik spielen. War sie zu lang, zu kurz, zu einseitig?
 
@@ -35,10 +36,10 @@ Alle Werte stehen in `src/shared/config.ts`. Danach zeigt `bun run balance 80` d
 
 | Eindruck | Wert |
 | :-- | :-- |
-| Fremen gewinnen zu oft oder zu selten | `OUTPOST_HP`: höher schwächt Fremen, sehr empfindlich |
-| Harkonnen sammeln zu schnell | `ECON.harvestRate`, `MATCH.quota` |
+| Fremen gewinnen zu oft oder zu selten | `GOALS`, erster Wert je Spielerzahl (Außenposten): höher schwächt Fremen, sehr empfindlich |
+| Harkonnen sammeln zu schnell | `ECON.harvestRate`, `GOALS`, zweiter Wert (Spice) |
 | Wurm zu stark | `WORM.breachCd`, `WORM.digest` |
-| Runden zu lang | `MATCH.duration`, `MATCH.quota` |
+| Runden zu lang | `MATCH.duration`, `GOALS` |
 | Laufen zu langsam | `MOVE` |
 
 ## Was erst Unreal bringt

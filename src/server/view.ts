@@ -30,7 +30,7 @@ function self(sim: Sim, p: Player, input: Input): SelfView {
   const left = (t: number) => r1(Math.max(0, t - sim.time));
   const watched = p.faction === "fremen"
     && sim.players.some((h) => h.faction === "harkonnen" && h.alive && canSee(sim, h, p));
-  const need = p.faction === "harkonnen" ? MATCH.plantTime : MATCH.defuseTime;
+  const need = p.faction === "harkonnen" ? sim.goals.plantTime : MATCH.defuseTime;
   return {
     id: p.id, faction: p.faction, cls: p.cls, nextCls: p.nextCls, alive: p.alive,
     respawn: p.alive ? 0 : left(p.respawnAt),

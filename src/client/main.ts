@@ -1,4 +1,4 @@
-import { CLASSES, ROSTER, TEAM_SIZE, type ClassId, type Faction } from "../shared/config.ts";
+import { CLASSES, MATCH, ROSTER, SIZE, goals, teams, validSize, type ClassId, type Faction, type Goals } from "../shared/config.ts";
 import { clamp, type Vec3 } from "../shared/map.ts";
 import { CALLS, emptyInput, type CallKind, type QuickAnswer, type ScoreRow, type ServerMsg, type Snapshot, type Stats } from "../shared/protocol.ts";
 import { Audio } from "./audio.ts";
@@ -47,24 +47,26 @@ const mouseLess = matchMedia("not all and (any-pointer: fine)");
 mouseLess.onchange = () => drawMenu();
 
 // ---- Menu ----
-const FACTIONS: Record<Faction, { name: string; line: string; help: string }> = {
+const FACTIONS: Record<Faction, { name: string; line: string; help: (g: Goals) => string }> = {
   harkonnen: {
     name: "House Harkonnen", line: "Firepower, jetpacks, shields",
-    help: "Win: lift 10,000 spice, or hold E at the core of the Sietch labyrinth to arm an atomic charge.\nWASD move, Shift sprint, Space jetpack, Q shield, E calls the carryall early or boards an ornithopter. A shield on sand calls the worm.",
+    help: (g) => `Win: lift ${g.quota.toLocaleString("en")} spice, or hold E at the core of the Sietch labyrinth to arm an atomic charge.\nWASD move, Shift sprint, Space jetpack, Q shield, E calls the carryall early or boards an ornithopter. A shield on sand calls the worm.`,
   },
   fremen: {
     name: "The Fremen", line: "Stealth, thumpers, worm riding",
-    help: "Win: destroy all three command outposts, or ride Shai-Hulud with two Sandriders into the fortress in the north-west.\nWASD move, hold Shift to ski down dunes, rocks and dunes are cover. G throws smoke (Saboteur) or satchels looted from the freighter.",
+    help: () => "Win: destroy all three command outposts, or ride Shai-Hulud with two Sandriders into the fortress in the north-west.\nWASD move, hold Shift to ski down dunes, rocks and dunes are cover. G throws smoke (Saboteur) or satchels looted from the freighter.",
   },
   worm: {
     name: "Shai-Hulud", line: "One player. Everything is food",
-    help: "Win: devour 15 soldiers, 4 harvesters and 2 ornithopters, or outlast the clock.\nSteer with the mouse or A/D. Hunt the rings, stay clear of red rock. Dive with Space to build momentum and reach flyers.",
+    help: (g) => `Win: devour ${g.soldiers} soldiers${g.ornithopters ? "," : " and"} ${MATCH.devourHarvesters} harvesters${g.ornithopters ? ` and ${g.ornithopters} ornithopter${g.ornithopters > 1 ? "s" : ""}` : ""}, or outlast the clock.\nSteer with the mouse or A/D. Hunt the rings, stay clear of red rock. Dive with Space to build momentum and reach flyers.`,
   },
 };
 const stored = store.get("faction", "harkonnen");
 let faction: Faction = Object.hasOwn(FACTIONS, stored) ? (stored as Faction) : "harkonnen";
 let cls: ClassId = ROSTER[faction][0];
 let free: Record<Faction, number> | null = null;
+/** Participants in the room we are in, bots included. */
+let size = SIZE.standard;
 let busy = false;
 
 function radio(parent: HTMLElement, checked: boolean, html: string, onPick: () => void, disabled = false) {
@@ -82,14 +84,15 @@ function drawMenu() {
   document.body.dataset.faction = faction;
   const f = $("factions"), c = $("classes");
   f.replaceChildren(); c.replaceChildren();
+  const n = free ? size : SIZE.standard, team = teams(n);
   for (const id of Object.keys(FACTIONS) as Faction[]) {
-    const seats = free ? `${free[id]} of ${TEAM_SIZE[id]} open` : TEAM_SIZE[id] === 1 ? "1 player" : `${TEAM_SIZE[id]} players`;
+    const seats = free ? `${free[id]} of ${team[id]} open` : team[id] === 1 ? "1 player" : `${team[id]} players`;
     radio(f, id === faction, `<strong>${FACTIONS[id].name}</strong><span>${FACTIONS[id].line}<br>${seats}</span>`,
       () => { faction = id; cls = ROSTER[id][0]; store.set("faction", id); drawMenu(); }, free?.[id] === 0);
   }
   if (faction !== "worm") for (const id of ROSTER[faction]) radio(c, id === cls, CLASSES[id].name, () => { cls = id; drawMenu(); });
   const d = CLASSES[cls];
-  $("about").textContent = FACTIONS[faction].help
+  $("about").textContent = FACTIONS[faction].help(goals(n))
     + (faction === "worm" ? "" : `\n\n${d.name}: ${d.primary.name}, ${d.secondary.name}. F: ${d.ability.name} (${d.ability.hint}).`);
   $("rooms").hidden = !!net.code;
   $("room").hidden = !net.code;
@@ -182,7 +185,14 @@ async function play(room: string | null = null, fresh = false) {
   net.open(found.code);
   net.wish = wish;
 }
-$("create").onclick = async () => { const code = (await newRoom("/api/rooms"))?.code; if (code) openRoom(code); };
+const sizes = $<HTMLSelectElement>("size");
+for (let n = SIZE.min; n <= SIZE.max; n++) {
+  const t = teams(n);
+  sizes.add(new Option(`${n} players (1 + ${t.harkonnen} + ${t.fremen})`, String(n)));
+}
+sizes.value = String(validSize(store.get("size", String(SIZE.standard))));
+sizes.onchange = () => store.set("size", sizes.value);
+$("create").onclick = async () => { const code = (await newRoom(`/api/rooms?size=${sizes.value}`))?.code; if (code) openRoom(code); };
 $("enter").onclick = () => openRoom($<HTMLInputElement>("code").value);
 $("code").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("enter").click(); } };
 $("copy").onclick = () => navigator.clipboard.writeText(link()).then(() => say("Link copied."), () => say(`Copy this link: ${link()}`));
@@ -198,7 +208,7 @@ function onStatus(s: "off" | "connecting" | "open" | "lost") {
 function receive(m: ServerMsg) {
   const now = performance.now();
   switch (m.t) {
-    case "lobby": if (!myId && location.hash.length > 1) { free = m.free; drawMenu(); } break;
+    case "lobby": size = m.size; if (!myId && location.hash.length > 1) { free = m.free; drawMenu(); } break;
     case "error": {
       // In a private room the player can pick another side; everywhere else the attempt is over.
       if (!net.code || location.hash.length <= 1) { net.close(); free = null; history.replaceState(null, "", location.pathname); }
@@ -260,7 +270,7 @@ function receive(m: ServerMsg) {
       scene.addFx(m.fx, now / 1000, m);
       if (m.vib) scene.setHeat(m.vib);
       audio.update(m); audio.play(m.fx, m, view.yaw);
-      updateHud(m); coach.update(m, now);
+      updateHud(m, goals(size)); coach.update(m, now);
       if (m.you.faction === "harkonnen" && m.tick % 4 === 0) overlay.map($<HTMLCanvasElement>("map"), m, view.yaw);
       break;
   }

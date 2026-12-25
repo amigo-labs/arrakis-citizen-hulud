@@ -82,7 +82,7 @@ function stepHarvester(sim: Sim, u: Unit, dt: number) {
     sim.units = sim.units.filter((o) => o !== u);
     sim.quota += u.load;
     sim.feed.push(`${Math.round(u.load)} spice lifted into orbit`);
-    if (sim.quota >= MATCH.quota) sim.finish("harkonnen", "The Quota is met: the spice flows to Giedi Prime.");
+    if (sim.quota >= sim.goals.quota) sim.finish("harkonnen", "The Quota is met: the spice flows to Giedi Prime.");
   }
 }
 
@@ -184,7 +184,7 @@ function stepSietch(sim: Sim, dt: number) {
     const active = p.alive && !p.air && !p.mount && dist(p, SIETCH) < 45 && sim.input(p).interact
       && (p.faction === "harkonnen") === !planted;
     p.interactT = active ? p.interactT + dt : 0;
-    if (p.faction === "harkonnen" && p.interactT >= MATCH.plantTime) {
+    if (p.faction === "harkonnen" && p.interactT >= sim.goals.plantTime) {
       sim.chargeAt = sim.time + MATCH.fuse;
       sim.feed.push("ATOMIC CHARGE ARMED at the Sietch core");
       for (const o of sim.players) o.interactT = 0;

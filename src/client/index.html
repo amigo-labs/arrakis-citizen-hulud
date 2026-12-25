@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arrakis: Citizen Hulud</title>
-<meta name="description" content="One worm, five Harkonnen, six Fremen. An asymmetric battle for the spice, in the browser.">
+<meta name="description" content="One giant sandworm against two armies. An asymmetric 3D battle for the spice, for 5 to 14 players.">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./style.css">
 </head>
@@ -32,7 +32,7 @@
     <button id="go">Play now</button>
     <div id="offer" hidden><p></p><div></div></div>
     <div id="rooms">
-      <button type="button" id="create">Create a private room</button>
+      <span><button type="button" id="create">Create a private room</button> <select id="size" aria-label="Players in the private room"></select></span>
       <label>Room code <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE"></label>
       <button type="button" id="enter">Open room</button>
     </div>

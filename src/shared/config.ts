@@ -9,16 +9,46 @@ export type ClassId =
 export const TICK_HZ = 20;
 export const DT = 1 / TICK_HZ;
 
-export const TEAM_SIZE: Record<Faction, number> = { harkonnen: 5, fremen: 6, worm: 1 };
+/** Participants per match, bots included. Public matches always have the standard size. */
+export const SIZE = { min: 5, standard: 12, max: 14 };
+
+/** One worm; the rest is split evenly, with the odd one going to the Fremen. */
+export const teams = (size: number): Record<Faction, number> =>
+  ({ harkonnen: Math.floor((size - 1) / 2), fremen: Math.ceil((size - 1) / 2), worm: 1 });
+
+/** Whatever was asked for, a size that exists. */
+export const validSize = (v: unknown): number => {
+  const n = Math.round(Number(v));
+  return n >= SIZE.min && n <= SIZE.max ? n : SIZE.standard;
+};
+
+/**
+ * Goals that depend on how many hands there are to reach or to prevent them, measured with `bun run balance 40 --size=N`.
+ * Small matches rarely see an ornithopter, so the worm does not need one there.
+ */
+export interface Goals { outpostHp: number; quota: number; soldiers: number; ornithopters: number; plantTime: number }
+const goal = (outpostHp: number, quota: number, soldiers: number, ornithopters: number, plantTime: number): Goals =>
+  ({ outpostHp, quota, soldiers, ornithopters, plantTime });
+const GOALS: Record<number, Goals> = {
+  5: goal(5800, 5500, 4, 0, 12),
+  6: goal(6000, 7000, 7, 0, 12),
+  7: goal(5200, 9000, 8, 1, 12),
+  8: goal(5500, 9500, 9, 1, 12),
+  9: goal(5300, 10_000, 10, 1, 11),
+  10: goal(5500, 10_500, 10, 1, 11),
+  11: goal(5800, 11_000, 12, 2, 12),
+  12: goal(11_300, 10_000, 15, 2, 8),
+  13: goal(8000, 10_500, 13, 2, 10),
+  14: goal(11_000, 11_500, 14, 2, 9),
+};
+export const goals = (size: number): Goals => GOALS[size] ?? GOALS[SIZE.standard];
 
 export const MATCH = {
   duration: 25 * 60,
-  quota: 10_000,
   respawn: 10,
   restartDelay: 20,
-  devour: { soldiers: 15, harvesters: 4, ornithopters: 2 },
+  devourHarvesters: 4,
   rideToWin: 45,
-  plantTime: 8,
   defuseTime: 4,
   fuse: 30,
 };
@@ -111,8 +141,6 @@ export const GADGET = {
 
 /** Fortress generator: while it is down, personal shields do not recharge. */
 export const GENERATOR = { hp: 2500, rebuild: 90 };
-
-export const OUTPOST_HP = 11300;
 
 export type WeaponKind =
   | "hitscan" | "projectile" | "melee" | "cone"
@@ -228,3 +256,15 @@ export const ROSTER: Record<Faction, ClassId[]> = {
   fremen: ["fedaykin", "sandrider", "saboteur", "sandwalker", "sayyadina", "trapper"],
   worm: ["worm"],
 };
+
+/** Which classes the bots bring to a small match: those that a side needs to reach its goals come first. */
+const LINEUP: Record<Faction, ClassId[]> = {
+  harkonnen: ["trooper", "engineer", "commander", "recon", "incinerator"],
+  fremen: ["saboteur", "fedaykin", "sandrider", "trapper", "sandwalker", "sayyadina"],
+  worm: ["worm"],
+};
+export function lineup(faction: Faction, size: number): ClassId[] {
+  const n = teams(size)[faction], order = LINEUP[faction], roster = ROSTER[faction];
+  const first = roster.filter((c) => order.indexOf(c) < n);
+  return [...first, ...order.slice(0, n - first.length)];
+}

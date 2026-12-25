@@ -20,7 +20,7 @@ const backend = (env: Env): Backend => {
   return {
     stats: async () => l.stats(),
     has: async (code) => l.has(code),
-    create: async (by) => l.create(by),
+    create: async (by, size) => l.create(by, size),
     quick: async (faction, by, fresh) => l.quick(faction, by, fresh),
     report: async (r, by) => l.addReport(r, by),
     reports: async () => l.reports(),
@@ -33,9 +33,11 @@ export default {
     const { pathname } = new URL(req.url);
     if (pathname.startsWith("/api/")) return api(req, backend(env), sender(req.headers.get("cf-connecting-ip") ?? ""), env.ADMIN_KEY);
     const m = /^\/ws\/([A-Z]+)$/.exec(pathname);
-    if (!m || !CODE.test(m[1]) || !(await lobby(env).has(m[1]))) return json({ error: "No such room." }, 404);
+    if (!m || !CODE.test(m[1])) return json({ error: "No such room." }, 404);
+    const size = await lobby(env).size(m[1]);
+    if (!size) return json({ error: "No such room." }, 404);
     if (req.headers.get("upgrade") !== "websocket") return json({ error: "Expected a WebSocket." }, 426);
-    return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(req);
+    return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(new Request(`https://room/${m[1]}?size=${size}`, req));
   },
 } satisfies ExportedHandler<Env>;
 
@@ -66,7 +68,9 @@ export class RoomObject extends DurableObject<Env> {
   }
 
   async fetch(req: Request): Promise<Response> {
-    this.code = new URL(req.url).pathname.split("/").pop()!;
+    const { pathname, searchParams } = new URL(req.url);
+    this.code = pathname.slice(1);
+    this.room.resize(Number(searchParams.get("size")));
     const { 0: outside, 1: ws } = new WebSocketPair();
     ws.accept();
     const client: Client = {
@@ -112,7 +116,8 @@ export class LobbyObject extends DurableObject<Env> {
   }
   stats() { return this.dir.stats; }
   has(code: string) { return this.dir.has(code); }
-  async create(by: string) { const a = this.dir.create(false, by); await this.saveRooms(); return a; }
+  size(code: string) { return this.dir.size(code); }
+  async create(by: string, size: number) { const a = this.dir.create(false, by, size); await this.saveRooms(); return a; }
   async quick(faction: Faction, by: string, fresh: boolean) { const a = this.dir.quick(faction, by, fresh); await this.saveRooms(); return a; }
   reports() { return this.inbox.data; }
   async addReport(r: Report, by: string) {

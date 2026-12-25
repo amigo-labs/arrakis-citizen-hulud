@@ -1,4 +1,4 @@
-import { TEAM_SIZE, type Faction } from "../shared/config.ts";
+import { ROSTER, validSize, type Faction } from "../shared/config.ts";
 import type { QuickAnswer, Report, Stats } from "../shared/protocol.ts";
 import { CODE } from "./directory.ts";
 import { parseReport, reportPage, type ReportData } from "./reports.ts";
@@ -9,7 +9,7 @@ type Soon<T> = T | Promise<T>;
 export interface Backend {
   stats(): Soon<Stats>;
   has(code: string): Soon<boolean>;
-  create(by: string): Soon<QuickAnswer>;
+  create(by: string, size: number): Soon<QuickAnswer>;
   quick(faction: Faction, by: string, fresh: boolean): Soon<QuickAnswer>;
   report(r: Report, by: string): Soon<boolean>;
   reports(): Soon<ReportData>;
@@ -48,10 +48,10 @@ export async function api(req: Request, host: Backend, by: string, adminKey?: st
   if (pathname === "/api/stats") return json(await host.stats());
   if (pathname === "/api/quick" || pathname === "/api/rooms" || pathname === "/api/report") {
     if (req.method !== "POST") return json({ error: "Use POST." }, 405);
-    if (pathname === "/api/rooms") return answer(await host.create(by));
+    if (pathname === "/api/rooms") return answer(await host.create(by, validSize(searchParams.get("size"))));
     if (pathname === "/api/quick") {
       const f = searchParams.get("faction") ?? "";
-      return answer(await host.quick(Object.hasOwn(TEAM_SIZE, f) ? (f as Faction) : "harkonnen", by, searchParams.has("new")));
+      return answer(await host.quick(Object.hasOwn(ROSTER, f) ? (f as Faction) : "harkonnen", by, searchParams.has("new")));
     }
     if (Number(req.headers.get("content-length") ?? 0) > 8000) return json({ error: "Too long." }, 413);
     const r = parseReport(await req.text());

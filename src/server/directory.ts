@@ -1,4 +1,4 @@
-import { TEAM_SIZE, type Faction } from "../shared/config.ts";
+import { SIZE, teams, type Faction } from "../shared/config.ts";
 import type { MatchRecord, QuickAnswer, Stats } from "../shared/protocol.ts";
 
 export interface RoomInfo {
@@ -35,7 +35,7 @@ export class Directory {
     for (const [code, r] of this.rooms) if (this.now() - r.seen > (r.used ? 600_000 : UNUSED)) this.rooms.delete(code);
   }
 
-  create(open: boolean, by = ""): { code: string } | { refused: "full" | "many" } {
+  create(open: boolean, by = "", size = SIZE.standard): { code: string } | { refused: "full" | "many" } {
     this.sweep();
     if (by && [...this.rooms.values()].filter((r) => r.by === by).length >= PER_PERSON) return { refused: "many" };
     if (this.rooms.size >= this.limit) return { refused: "full" };
@@ -43,7 +43,7 @@ export class Directory {
     do {
       code = Array.from(crypto.getRandomValues(new Uint32Array(5)), (n) => LETTERS[n % LETTERS.length]).join("");
     } while (this.rooms.has(code));
-    this.rooms.set(code, { code, open, free: { ...TEAM_SIZE }, humans: 0, seen: this.now(), by });
+    this.rooms.set(code, { code, open, free: teams(size), humans: 0, seen: this.now(), by });
     return { code };
   }
 
@@ -64,6 +64,13 @@ export class Directory {
   has(code: string): boolean {
     this.sweep();
     return this.rooms.has(code);
+  }
+
+  /** Places in a room, taken or not; 0 if there is no such room. */
+  size(code: string): number {
+    this.sweep();
+    const r = this.rooms.get(code);
+    return r ? Object.values(r.free).reduce((a, b) => a + b, r.humans) : 0;
   }
 
   report(code: string, free: Record<Faction, number>, humans: number) {
@@ -87,7 +94,7 @@ export class Directory {
       c.kills += v.kills;
       c.deaths += v.deaths;
     }
-    s.recent.unshift({ at: m.at, winner: m.winner, minutes: m.minutes, humans: m.humans.harkonnen + m.humans.fremen + m.humans.worm });
+    s.recent.unshift({ at: m.at, winner: m.winner, minutes: m.minutes, humans: m.humans.harkonnen + m.humans.fremen + m.humans.worm, size: m.size });
     s.recent.length = Math.min(s.recent.length, 20);
   }
 }
