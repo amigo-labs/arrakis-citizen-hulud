@@ -39,6 +39,7 @@ async function allowed(req: Request, key: string): Promise<boolean> {
 const REFUSED = {
   full: [503, "All rooms are busy. Please try again in a few minutes."],
   many: [429, "You already have several rooms open. Close one or try again in a few minutes."],
+  spent: [503, "The test server has used up its free playing time for today. It is back at 00:00 UTC."],
 } as const;
 const answer = (a: QuickAnswer) => ("refused" in a ? json({ error: REFUSED[a.refused][1] }, REFUSED[a.refused][0]) : json(a));
 

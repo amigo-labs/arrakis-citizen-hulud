@@ -93,7 +93,7 @@ select { font: inherit; color: inherit; background: #120b06; border: 1px solid #
 #offer { background: var(--panel); border-left: 3px solid var(--accent); padding: 12px 14px; }
 #offer p { margin: 0 0 10px; }
 #offer div { display: flex; flex-wrap: wrap; gap: 8px; }
-#privacy, #source { margin: 0; font-size: 12px; opacity: .7; }
+#trial, #privacy, #source { margin: 0; font-size: 12px; opacity: .7; }
 #source a { color: inherit; }
 #story { display: grid; justify-items: center; gap: 10px; }
 #again { font-family: system-ui, sans-serif; }

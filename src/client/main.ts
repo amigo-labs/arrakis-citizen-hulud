@@ -218,7 +218,7 @@ function receive(m: ServerMsg) {
     case "expired":
       net.close(); free = null;
       history.replaceState(null, "", location.pathname);
-      toMenu(m.why === "idle" ? "You were away for a while, so your place is free again." : m.why === "replaced" ? "This match continues in another tab." : "Your seat is gone. Start a new match.");
+      toMenu(m.why === "idle" ? "You were away for a while, so your place is free again." : m.why === "replaced" ? "This match continues in another tab." : m.why === "spent" ? "The test server has used up its free playing time for today. It is back at 00:00 UTC." : "Your seat is gone. Start a new match.");
       break;
     case "joined":
       myId = m.id; busy = false; result = "running";
@@ -248,7 +248,7 @@ function receive(m: ServerMsg) {
     case "board": board = m.rows; if (!$("board").hidden) showBoard(board, myId); break;
     case "end":
       result = m.end.winner === timeline.latest?.you.faction ? "won" : "lost";
-      showChronicle(m.end, m.restartIn, myId);
+      showChronicle(m.end, m.restartIn, myId, m.last);
       // The form needs a mouse pointer, and there is nothing left to aim at.
       $("rate").append(feedback.form);
       if (document.pointerLockElement) document.exitPointerLock();

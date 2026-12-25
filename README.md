@@ -7,7 +7,7 @@
 Three sides fight over Arrakis, and none of them plays like the others: armoured soldiers with jetpacks, desert
 warriors who strike from hiding, and a single player who *is* the worm.
 
-### [▶ Play now in your browser](https://arrakis.amigo-labs.dev)
+### [Download for Windows, macOS and Linux](https://github.com/amigo-labs/arrakis-citizen-hulud/releases/latest) · [Try it in your browser](https://arrakis.amigo-labs.dev)
 
 Free, without an account. You need a computer with a keyboard and a mouse. Bots fill every empty place, so you can
 start alone at any time.
@@ -93,10 +93,10 @@ Fremen). The goals adapt to the number, and the menu shows them.
 | **Sayyadina** | healing | dust cloud that hides and heals friends |
 | **Dune Trapper** | explosive bolts, tripwires | quicksand that holds Harkonnen |
 
-## Prefer a program of its own?
+## Download
 
-The game is also available as a program for Windows, macOS and Linux, with its own window and full screen. It is the
-same game on the same servers, so you can play together with friends in the browser.
+The game is a program for Windows, macOS and Linux, with its own window and full screen. It plays together with friends
+in the browser, on the same servers.
 
 **[Download the latest version](https://github.com/amigo-labs/arrakis-citizen-hulud/releases/latest)**
 
@@ -108,6 +108,12 @@ same game on the same servers, so you can play together with friends in the brow
 
 The warnings appear because the programs are not signed with a paid certificate. F11 switches to full screen, F10 picks
 another server.
+
+## Servers
+
+The programs and the browser version use our online server. It is **for testing only**: its playing time per day is
+limited and shared by everyone, and the menu shows how much is left. When it is used up, the server is back at
+00:00 UTC. For regular evenings, [run your own server](docs/HOSTING.md); it takes one command.
 
 ## If something is wrong
 

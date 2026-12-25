@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Allowance } from "../src/server/allowance.ts";
 import { api, sender, type Backend } from "../src/server/api.ts";
 import { Directory } from "../src/server/directory.ts";
 import { parseReport, Reports, reportPage } from "../src/server/reports.ts";
@@ -111,6 +112,39 @@ describe("lobby", () => {
     d.record(m({ harkonnen: 2, fremen: 0, worm: 1 }));
     expect(d.stats.matches).toBe(2);
     expect(d.stats.versus).toEqual({ matches: 1, wins: { harkonnen: 0, fremen: 0, worm: 1 } });
+  });
+});
+
+describe("free allowance", () => {
+  test("stops at three quarters of either limit and starts over at midnight UTC", () => {
+    let now = Date.UTC(2026, 0, 1, 23);
+    const a = new Allowance(() => now);
+    expect(a.left).toBe(1);
+    a.add(0, 20 * 37_500);
+    expect(a.left).toBeCloseTo(0.5);
+    expect(a.spent).toBe(false);
+    a.add(37_500);
+    expect(a.spent).toBe(true);
+    now += 3_600_000;
+    expect(a.left).toBe(1);
+    a.add(0, 0, 77_000);
+    expect(a.spent).toBe(true);
+  });
+  test("the last round is played to its end, then everybody goes home", () => {
+    let now = 1000;
+    const room = new Room(() => now), c = join(room, "worm");
+    room.lastRound = true;
+    room.tick();
+    expect(c.all("snap").length).toBe(1);
+    room.sim.time = 1e6;
+    now += 50; room.tick();
+    expect(c.all("end")[0].last).toBe(true);
+    now += 30_000; room.tick();
+    expect(c.all("expired")).toEqual([{ t: "expired", why: "spent" }]);
+    expect(room.idle).toBe(true);
+    expect(join(room, "worm").all("joined").length).toBe(0);
+    room.lastRound = false;
+    expect(join(room, "worm").all("joined").length).toBe(1);
   });
 });
 

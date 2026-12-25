@@ -125,7 +125,7 @@ export function showBoard(rows: ScoreRow[] | null, me = 0) {
   if (rows) el.innerHTML = table(rows, me);
 }
 
-export function showChronicle(end: GameEnd | null, restartIn = 0, me = 0) {
+export function showChronicle(end: GameEnd | null, restartIn = 0, me = 0, last = false) {
   const el = $("chronicle"), story = $("story");
   el.hidden = !end;
   if (!end) return;
@@ -137,7 +137,7 @@ export function showChronicle(end: GameEnd | null, restartIn = 0, me = 0) {
   const tick = () => {
     const line = document.getElementById("countdown");
     if (!line || el.hidden) return;
-    line.textContent = `The next round begins in ${Math.max(0, Math.ceil((until - Date.now()) / 1000))} s.`;
+    line.textContent = last ? "That was the last round for today: the test server has used up its free playing time." : `The next round begins in ${Math.max(0, Math.ceil((until - Date.now()) / 1000))} s.`;
     setTimeout(tick, 500);
   };
   tick();
@@ -145,6 +145,8 @@ export function showChronicle(end: GameEnd | null, restartIn = 0, me = 0) {
 
 /** Lifetime numbers in the menu. */
 export function showStats(s: Stats) {
+  $("trial").hidden = s.left === undefined;
+  if (s.left !== undefined) $("trial").textContent = `This is a test server with limited playing time per day, shared by everyone. Left today: ${Math.round(s.left * 100)}%`;
   const el = $("stats") as HTMLDetailsElement;
   el.hidden = s.matches === 0;
   if (!s.matches) return;
