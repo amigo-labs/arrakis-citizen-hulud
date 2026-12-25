@@ -1,0 +1,70 @@
+{
+  "name": "arrakis-desktop",
+  "productName": "Arrakis Citizen Hulud",
+  "version": "0.2.0",
+  "description": "Desktop client for Arrakis: Citizen Hulud",
+  "author": "amigo-labs",
+  "homepage": "https://arrakis.amigo-labs.dev",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "pack": "electron-builder --publish never"
+  },
+  "build": {
+    "appId": "dev.amigo-labs.arrakis",
+    "publish": null,
+    "files": [
+      "main.cjs",
+      "address.cjs",
+      "server.html"
+    ],
+    "artifactName": "arrakis-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": "x64"
+        },
+        {
+          "target": "nsis",
+          "arch": "x64"
+        }
+      ]
+    },
+    "nsis": {
+      "artifactName": "arrakis-${os}-${arch}-setup.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.action-games",
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": "x64"
+        }
+      ],
+      "category": "Game"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}
