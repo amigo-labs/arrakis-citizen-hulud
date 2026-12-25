@@ -14,7 +14,7 @@ see exactly what a player of that side sees. **Click a picture to watch the film
 1. **0:00, a Shock Trooper.** The carryall lifts a full harvester just in time, for 1,250 spice. The jetpack then takes
    you up to an outpost under attack. The shield is safe here, because the outpost stands on rock.
 2. **0:10, a Harvester Engineer.** Two harvesters on open sand are loud, and the worm hears them. He swallows the first
-   one, and soon he is back for the second.
+   one. While the carryall fetches the second, he snatches an ornithopter from the sky.
 
 **How you win:** lift enough spice into orbit, or plant the atomic charge in the Sietch and keep the Fremen away from it.
 
@@ -41,7 +41,7 @@ You are blind under the sand. Bright rings are vibrations, red is rock that you 
 
 1. **0:00** Follow the noise, dive for momentum and burst out: three soldiers and an ornithopter in one bite.
 2. **0:12** Fully grown, you take a harvester and the ornithopter above it.
-3. **0:18** Soldiers who stay together on the sand are a meal, too.
+3. **0:18** Soldiers who stay together on the sand are a meal, too: four at once.
 
 **How you win:** eat enough soldiers, harvesters and ornithopters, or let time run out while nobody else has won.
 

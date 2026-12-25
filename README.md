@@ -14,6 +14,8 @@ start alone at any time. The game speaks English and German and follows the lang
 
 ## Choose your side
 
+**[Watch a short gameplay film of each side](docs/GAMEPLAY.md)**
+
 ### House Harkonnen: firepower
 
 ![The five Harkonnen classes](docs/images/harkonnen.jpg)
