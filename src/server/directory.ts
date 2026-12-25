@@ -1,42 +1,64 @@
 import { TEAM_SIZE, type Faction } from "../shared/config.ts";
-import type { MatchRecord, Stats } from "../shared/protocol.ts";
+import type { MatchRecord, QuickAnswer, Stats } from "../shared/protocol.ts";
 
-export interface RoomInfo { code: string; open: boolean; free: Record<Faction, number>; humans: number; seen: number }
+export interface RoomInfo {
+  code: string; open: boolean; free: Record<Faction, number>; humans: number; seen: number;
+  /** Someone has been inside. */
+  used?: boolean;
+  /** Who opened it; kept in memory only. */
+  by?: string;
+}
 
 /** No vowels and no lookalikes: codes are easy to read out and never spell a word. */
 const LETTERS = "BCDFGHJKLMNPQRSTVWXZ";
 export const CODE = /^[BCDFGHJKLMNPQRSTVWXZ]{5}$/;
 
-const emptyStats = (): Stats => ({ matches: 0, minutes: 0, wins: { harkonnen: 0, fremen: 0, worm: 0 }, classes: {}, recent: [] });
+/** Rooms one person may have open at the same time. */
+const PER_PERSON = 5;
+const UNUSED = 120_000;
+
+const emptyStats = (): Stats => ({ matches: 0, minutes: 0, wins: { harkonnen: 0, fremen: 0, worm: 0 }, classes: {}, recent: [],
+  versus: { matches: 0, wins: { harkonnen: 0, fremen: 0, worm: 0 } } });
 
 /** Knows which rooms exist and sums up finished matches. Storage is up to the host. */
 export class Directory {
   rooms = new Map<string, RoomInfo>();
   stats: Stats = emptyStats();
 
+  /** Takes over stored numbers, which may be older than the newest field. */
+  loadStats(s: Partial<Stats> | undefined) { this.stats = { ...emptyStats(), ...s }; }
+
   constructor(private limit = 50, private now: () => number = Date.now) {}
 
-  /** Empty rooms are forgotten after ten minutes; rooms in use report in regularly. */
+  /** Empty rooms are forgotten after ten minutes, never used ones after two; rooms in use report in regularly. */
   private sweep() {
-    for (const [code, r] of this.rooms) if (this.now() - r.seen > 600_000) this.rooms.delete(code);
+    for (const [code, r] of this.rooms) if (this.now() - r.seen > (r.used ? 600_000 : UNUSED)) this.rooms.delete(code);
   }
 
-  create(open: boolean): string | null {
+  create(open: boolean, by = ""): { code: string } | { refused: "full" | "many" } {
     this.sweep();
-    if (this.rooms.size >= this.limit) return null;
+    if (by && [...this.rooms.values()].filter((r) => r.by === by).length >= PER_PERSON) return { refused: "many" };
+    if (this.rooms.size >= this.limit) return { refused: "full" };
     let code: string;
     do {
       code = Array.from(crypto.getRandomValues(new Uint32Array(5)), (n) => LETTERS[n % LETTERS.length]).join("");
     } while (this.rooms.has(code));
-    this.rooms.set(code, { code, open, free: { ...TEAM_SIZE }, humans: 0, seen: this.now() });
-    return code;
+    this.rooms.set(code, { code, open, free: { ...TEAM_SIZE }, humans: 0, seen: this.now(), by });
+    return { code };
   }
 
-  /** The fullest open room that still has a seat in this faction, or a new one. */
-  quick(faction: Faction): string | null {
+  /**
+   * The fullest open room with people and a seat in this faction. If people play but that seat is taken, the caller
+   * may join them on another side; `fresh` declines that and asks for a match of their own.
+   */
+  quick(faction: Faction, by = "", fresh = false): QuickAnswer {
     this.sweep();
-    const best = [...this.rooms.values()].filter((r) => r.open && r.free[faction] > 0).sort((a, b) => b.humans - a.humans)[0];
-    return best?.code ?? this.create(true);
+    const open = [...this.rooms.values()].filter((r) => r.open).sort((a, b) => b.humans - a.humans);
+    const seat = open.find((r) => r.free[faction] > 0);
+    if (seat && (fresh || seat.humans > 0)) return { code: seat.code };
+    const company = open.find((r) => r.humans > 0 && Object.values(r.free).some((n) => n > 0));
+    if (company && !fresh) return { offer: { code: company.code, free: company.free, humans: company.humans } };
+    return seat ? { code: seat.code } : this.create(true, by);
   }
 
   has(code: string): boolean {
@@ -48,6 +70,7 @@ export class Directory {
     let r = this.rooms.get(code);
     // Still in use although it was forgotten here: list it again, as a private room.
     if (!r) this.rooms.set(code, (r = { code, open: false, free, humans, seen: 0 }));
+    r.used = true;
     r.free = free;
     r.humans = humans;
     r.seen = this.now();
@@ -58,6 +81,7 @@ export class Directory {
     s.matches++;
     s.minutes = Math.round((s.minutes + m.minutes) * 10) / 10;
     s.wins[m.winner]++;
+    if (Object.values(m.humans).filter((n) => n > 0).length > 1) { s.versus.matches++; s.versus.wins[m.winner]++; }
     for (const [cls, v] of Object.entries(m.classes)) {
       const c = (s.classes[cls as keyof Stats["classes"]] ??= { kills: 0, deaths: 0 });
       c.kills += v.kills;
@@ -67,14 +91,3 @@ export class Directory {
     s.recent.length = Math.min(s.recent.length, 20);
   }
 }
-
-/** Which faction a quick-play request asks for. */
-export const factionOf = (url: string): Faction => {
-  const f = new URL(url).searchParams.get("faction") ?? "";
-  return Object.hasOwn(TEAM_SIZE, f) ? (f as Faction) : "harkonnen";
-};
-
-export const json = (data: unknown, status = 200) =>
-  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-
-export const BUSY = { error: "All rooms are busy. Please try again in a few minutes." };

@@ -14,7 +14,8 @@ bun install
 bun run start
 ```
 
-Open http://localhost:3000. **Play now** joins the fullest public match or starts one; **Create a private room**
+Open http://localhost:3000. **Play now** joins the fullest public match or starts one. If your side is taken where people
+already play, you can join them on another one; **Create a private room**
 gives you a five-letter code and a link for friends. Others on the same network use the LAN address printed in
 the terminal. A match lasts up to 25 minutes.
 
@@ -27,7 +28,7 @@ the terminal. A match lasts up to 25 minutes.
 | **Special** | Q shield, E carryall, ornithopter or atomic charge | E defuse, G smoke or satchel, A/D balance on the worm | |
 
 In the ornithopter, Space climbs, Shift descends, the mouse buttons fire and E bails out. Number keys pick the
-class for your next respawn, Tab shows the scoreboard, Esc the settings, M mutes. Short lessons guide the first
+class for your next respawn. C, V, X and B call your team: look here, danger, help me, on my way. Tab shows the scoreboard, Esc the settings, M mutes. Short lessons guide the first
 match of each faction.
 
 Whoever drops out can come back within a minute; a bot plays on meanwhile. After five idle minutes the place is
@@ -38,7 +39,7 @@ given to a bot.
 **Cloudflare Workers.** `wrangler.jsonc` is ready: every room is a Durable Object, and a small lobby object knows
 the rooms and keeps the statistics. With the repository connected in the Cloudflare dashboard, a push to `main`
 deploys; other branches become previews. By hand: `bunx wrangler login`, then `bun run deploy:cf`. Test locally
-with `bun run dev:cf`. A deployment restarts running matches; players rejoin automatically.
+with `bun run dev:cf`. Running matches are saved every five seconds and go on after a deployment.
 
 **Docker.** `docker build -t arrakis . && docker run -p 3000:3000 -v arrakis:/data arrakis`. Put a reverse proxy
 with TLS and WebSocket support in front of it for the internet.
@@ -47,7 +48,16 @@ with TLS and WebSocket support in front of it for the internet.
 | :-- | :-- | :-- |
 | `PORT` | `3000` | |
 | `MAX_ROOMS` | `20` | rooms at the same time |
-| `DATA_DIR` | `data` | finished matches as `matches.jsonl`, without names |
+| `DATA_DIR` | `data` | finished matches and beta reports without names, and running matches while the server restarts |
+| `ADMIN_KEY` | | opens the beta reports, see below |
+| `TRUST_PROXY` | | `1` behind a reverse proxy that sets `X-Forwarded-For`; needed for limits per person |
+
+## Beta reports
+
+Players can rate a match in the pause panel and at its end. The browser also reports errors and one frame rate per
+visit with the graphics card, without names. Everything is listed at `/api/reports`, which asks for a user name
+(anything) and the admin key as password. Without a key the page stays closed. On Cloudflare, set the key as a
+**secret** named `ADMIN_KEY` in the Worker's settings, or run `bunx wrangler secret put ADMIN_KEY`.
 
 ## Where the game differs from the spec
 

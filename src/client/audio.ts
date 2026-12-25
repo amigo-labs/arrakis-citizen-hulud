@@ -79,6 +79,14 @@ export class Audio {
     if (this.ctx) this.vacuum.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
   }
 
+  /** Two short notes for a call from the team; falling for danger. */
+  call(alarm: boolean) {
+    if (!this.ctx) return;
+    this.out = this.vacuum;
+    this.tone(0.12, alarm ? 880 : 520, alarm ? 520 : 780, 0.16, "triangle");
+    this.out = null;
+  }
+
   play(fx: Fx[], s: Snapshot, yaw: number) {
     if (!this.ctx) return;
     // Fremen hear twice as far.

@@ -24,11 +24,13 @@
 <main id="menu">
   <form id="join">
     <h1>Arrakis<small>Citizen Hulud</small></h1>
+    <p id="phone" hidden>This game needs a keyboard and a mouse. Please open it on a computer.</p>
     <label class="name">Name <input id="name" maxlength="18" autocomplete="off" placeholder="Stranger"></label>
     <div id="factions" role="radiogroup" aria-label="Faction"></div>
     <div id="classes" role="radiogroup" aria-label="Class"></div>
     <p id="about"></p>
     <button id="go">Play now</button>
+    <div id="offer" hidden><p></p><div></div></div>
     <div id="rooms">
       <button type="button" id="create">Create a private room</button>
       <label>Room code <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE"></label>
@@ -41,6 +43,7 @@
     </div>
     <p id="status" role="status"></p>
     <details id="stats" hidden><summary>Statistics</summary><div id="statsbody"></div></details>
+    <p id="privacy">Beta: errors and frame rates are reported automatically, without your name.</p>
   </form>
 </main>
 <section id="pause" hidden>
@@ -53,12 +56,18 @@
       <select id="quality"><option value="auto">Automatic</option><option value="2">High</option><option value="1">Medium</option><option value="0">Low</option></select>
     </label>
     <p id="invite"></p>
+    <p>Calls to your team: <kbd>C</kbd> look here, <kbd>V</kbd> danger, <kbd>X</kbd> help me, <kbd>B</kbd> on my way</p>
+    <details id="opinion"><summary>Give feedback</summary></details>
     <button id="lessons">Show the lessons again</button>
     <button id="leave">Leave the match</button>
   </div>
 </section>
 <section id="board" hidden></section>
-<section id="chronicle" hidden></section>
+<section id="chronicle" hidden>
+  <div id="story"></div>
+  <button id="again">Ready for the next round</button>
+  <div id="rate"></div>
+</section>
 <div id="lost" role="alert" hidden>Connection lost. A bot holds your place. Reconnecting…</div>
 <script type="module" src="./main.ts"></script>
 </body>

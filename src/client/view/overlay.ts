@@ -1,9 +1,13 @@
 import { FORTRESS, FREIGHTER, H, SIETCH, W, ground, type Vec3 } from "../../shared/map.ts";
-import type { Snapshot } from "../../shared/protocol.ts";
+import { CALLS, type CallKind, type Snapshot } from "../../shared/protocol.ts";
 import { U, bakeMap } from "./terrain.ts";
 import { reachOf, type Scene, type View } from "./scene.ts";
 
 const TAU = Math.PI * 2;
+
+/** A call from a team mate, shown until `until` (seconds). */
+export interface Call { kind: CallKind; x: number; y: number; id: number; name: string; until: number }
+export const CALL_COLOR: Record<CallKind, string> = { look: "#ffffff", danger: "#ff5a3a", help: "#ffd23a", coming: "#8fe07a" };
 
 interface Marker { x: number; y: number; z: number; label: string; color: string }
 
@@ -11,6 +15,8 @@ interface Marker { x: number; y: number; z: number; label: string; color: string
 export class Overlay {
   private ctx: CanvasRenderingContext2D;
   private chart: HTMLCanvasElement | null = null;
+
+  calls: Call[] = [];
 
   constructor(private canvas: HTMLCanvasElement, private scene: Scene) {
     this.ctx = canvas.getContext("2d")!;
@@ -30,9 +36,14 @@ export class Overlay {
     this.clear();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.vignettes(s, w, h);
+    this.calls = this.calls.filter((c) => c.until > time);
     if (U.uSonar.value < 0.5) this.names(s);
     this.ripples(s, view, w, h, time);
     for (const m of markers(s)) this.marker(m, s, view, w, h);
+    for (const c of this.calls) {
+      if (c.id === s.you.id && c.kind !== "look" && c.kind !== "danger") continue;
+      this.marker({ x: c.x, y: c.y, z: ground(c.x, c.y) + 26, label: `${c.name}: ${CALLS[c.kind].label} ·`, color: CALL_COLOR[c.kind] }, s, view, w, h);
+    }
     if (s.you.alive && s.you.faction !== "worm" && !s.you.riding) this.crosshair(s, aim, w / 2, h / 2);
     if (s.you.riding) this.balance(s, w, h);
   }
@@ -155,6 +166,10 @@ export class Overlay {
     for (const p of s.players) if (p.id !== s.you.id) dot(p.x, p.y, 3, p.faction === "harkonnen" ? "#7cc7ff" : "#ff3b2a");
     if (s.worm) dot(s.worm.x, s.worm.y, 7, "#8d1c0a");
     if (s.storm) { c.fillStyle = "rgba(120,70,30,.5)"; c.beginPath(); c.arc(s.storm.x * k, s.storm.y * k, s.storm.r * k, 0, TAU); c.fill(); }
+    for (const q of this.calls) {
+      c.strokeStyle = CALL_COLOR[q.kind]; c.lineWidth = 3;
+      c.beginPath(); c.arc(q.x * k, q.y * k, 9, 0, TAU); c.stroke();
+    }
     c.save(); c.translate(s.you.x * k, s.you.y * k); c.rotate(yaw);
     c.fillStyle = "#fff"; c.strokeStyle = "#000"; c.lineWidth = 1.5;
     c.beginPath(); c.moveTo(8, 0); c.lineTo(-5, -5); c.lineTo(-5, 5); c.closePath(); c.stroke(); c.fill(); c.restore();

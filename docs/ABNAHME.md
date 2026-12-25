@@ -21,6 +21,9 @@ Start: `bun install && bun run start`, dann http://localhost:3000.
 - [ ] Seite mitten im Spiel neu laden: Man landet wieder auf dem eigenen Platz.
 - [ ] Eine ganze Runde bis zur Chronik spielen. War sie zu lang, zu kurz, zu einseitig?
 
+- [ ] Zu zweit im selben Team mit C, V, X und B Markierungen setzen. Sieht sie nur das eigene Team, und fallen sie auf?
+- [ ] Am Ende das Formular ausfüllen und unter `/api/reports` nachsehen (braucht den Schlüssel `ADMIN_KEY`, siehe README).
+
 ## 4. Was nur Menschen beurteilen können
 Die Balance ist mit Bots eingestellt. Drei Fragen entscheiden, ob sich Unreal lohnt:
 1. Will man nach einer Runde sofort noch eine spielen?

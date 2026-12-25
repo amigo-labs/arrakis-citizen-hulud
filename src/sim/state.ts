@@ -64,6 +64,9 @@ export interface Worm {
   riders: number[]; rideTime: number; soloTime: number;
 }
 
+/** Matches saved under another version are dropped instead of loaded. */
+export const SAVE_VERSION = 1;
+
 export class Sim {
   time = 0;
   tick = 0;
@@ -254,6 +257,17 @@ export class Sim {
       deaths: p.stats.deaths,
       structures: p.faction === "worm" ? this.worm.harvesters + this.worm.ornithopters : p.stats.structures,
     }));
+  }
+
+  /** Plain data for storage; raise SAVE_VERSION whenever the shape of this class changes. */
+  save(): object {
+    const { inputs: _, rand: __, fx: ___, feed: ____, vibration, ...rest } = this;
+    return { ...rest, vibration: Array.from(vibration, (v) => Math.round(v * 100) / 100) };
+  }
+
+  static load(data: any): Sim {
+    const sim = new Sim();
+    return Object.assign(sim, data, { vibration: Float32Array.from(data.vibration) });
   }
 
   get timeLeft() { return Math.max(0, MATCH.duration - this.time); }

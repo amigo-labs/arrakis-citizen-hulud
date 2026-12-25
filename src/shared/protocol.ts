@@ -28,7 +28,17 @@ export const emptyInput = (): Input => ({
   jump: false, shift: false, shield: false, ability: false, interact: false, gadget: false, seq: 0, seen: 0,
 });
 
+/** Short calls to the own team. The first two point at a place, the others at the caller. */
+export const CALLS = {
+  look: { key: "KeyC", label: "Look here" },
+  danger: { key: "KeyV", label: "Danger" },
+  help: { key: "KeyX", label: "Help me" },
+  coming: { key: "KeyB", label: "On my way" },
+} as const;
+export type CallKind = keyof typeof CALLS;
+
 export type ClientMsg =
+  | { t: "call"; kind: CallKind; x: number; y: number }
   | { t: "join"; name: string; faction: Faction; cls: ClassId }
   | { t: "resume"; token: string }
   | { t: "leave" }
@@ -140,7 +150,21 @@ export interface Stats {
   wins: Record<Faction, number>;
   classes: Partial<Record<ClassId, { kills: number; deaths: number }>>;
   recent: { at: string; winner: Faction; minutes: number; humans: number }[];
+  /** Only matches with people on at least two sides: these tell something about balance. */
+  versus: { matches: number; wins: Record<Faction, number> };
 }
+
+/** Sent by the browser to /api/report, without a name. */
+export type Report =
+  | { kind: "feedback"; fun: number; fair: number; text: string; faction: string; result: string }
+  | { kind: "error"; message: string; detail: string }
+  | { kind: "frames"; gpu: string; fps: number; level: number };
+
+/** Where "Play now" leads: a room, or a choice if the wanted side is taken where people already play. */
+export type QuickAnswer =
+  | { code: string }
+  | { offer: { code: string; free: Record<Faction, number>; humans: number } }
+  | { refused: "full" | "many" }
 
 export interface GameEnd {
   board: ScoreRow[];
@@ -159,5 +183,6 @@ export type ServerMsg =
   | { t: "board"; rows: ScoreRow[] }
   | { t: "error"; msg: string }
   | { t: "feed"; msg: string }
+  | { t: "call"; kind: CallKind; x: number; y: number; id: number; name: string }
   | { t: "start" }
   | { t: "end"; end: GameEnd; restartIn: number };
