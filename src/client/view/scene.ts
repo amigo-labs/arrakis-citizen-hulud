@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { CLASSES, GEAR, ORNI, WORM, type ClassId } from "../../shared/config.ts";
-import { COLS, H, ROWS, W, clamp, collideWalls, ground, nearWalls, isRock, rockDepth, traceWorld, type Vec3 } from "../../shared/map.ts";
+import { COLS, H, ROWS, W, clamp, collideWalls, ground, isRock, nearWalls, rockDepth, traceWorld, type Vec3 } from "../../shared/map.ts";
 import type { Fx, PlayerView, Snapshot, WormView } from "../../shared/protocol.ts";
 import { Machine, buildDevice } from "./models.ts";
 import { Particles, buildStorm, type Spray } from "./particles.ts";
