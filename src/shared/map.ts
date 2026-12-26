@@ -178,7 +178,7 @@ export const FORT = { hw: 165, hh: 120, gate: 38 };
   }
 }
 
-const nearWalls = (x: number, y: number, pad: number) =>
+export const nearWalls = (x: number, y: number, pad: number) =>
   Math.abs(x - SIETCH.x) < SIETCH_RADIUS + pad && Math.abs(y - SIETCH.y) < SIETCH_RADIUS + pad
   || Math.abs(x - FORTRESS.x) < FORT.hw + pad && Math.abs(y - FORTRESS.y) < FORT.hh + pad;
 

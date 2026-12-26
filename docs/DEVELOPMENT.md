@@ -77,4 +77,8 @@ The full design is in [GAME_DESIGN_AND_TECH_SPEC.md](GAME_DESIGN_AND_TECH_SPEC.m
 - The fortress generator is a target for Fremen: while it is down (90 s), Harkonnen shields do not recharge.
 - Harvesters are also dispatched automatically, so a match works without an engineer.
 - Harkonnen are told when an outpost comes under attack.
+- **Weapons (new rules, `BALLISTICS`):** bullets lose up to 40% of their damage with distance, hits to the head count 1.5 times, darts fall, and aim depends on how the shooter moves: best standing still, worst while running or flying. The crosshair shows the real spread. Blasts throw people away.
+- **Weight (new rules, `MOVE`):** climbing is slower. Harkonnen armour heats up while sprinting; too hot, it only allows a walk until it has cooled down.
+- **Loud blasts (new rule):** explosions and wrecks on sand draw the worm to the spot. The worm turns in wider curves the bigger it is.
+- Whoever dies falls where they stood. The server sends a `fall` effect only to players who could see the fallen; the body itself is picture only (`Soldier.collapse()`), blocks nothing and sinks into the sand.
 - All sound is synthesised, nothing is downloaded. `sound/bank.ts` holds a recipe per sound, rendered once into buffers after the first click (about two seconds, in the background). `sound/music.ts` layers drums, horns, strings and choir by what goes on; `sound/audio.ts` places sounds in space, muffles, ducks and echoes. Both read only the player's own snapshot, so sound never reveals hidden information.

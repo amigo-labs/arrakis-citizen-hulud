@@ -23,7 +23,7 @@ export interface Player {
   /** Nobody plays this place, in a match without bots: no body, no respawn. */
   out: boolean;
   shieldOn: boolean; shield: number;
-  fuel: number; air: boolean; ski: boolean;
+  fuel: number; air: boolean; ski: boolean; heat: number;
   /** Next time (sim seconds) each slot may be used. */
   cd: [number, number, number];
   shieldOffUntil: number; camoUntil: number; overUntil: number; dashUntil: number;
@@ -71,7 +71,7 @@ export interface Worm {
 }
 
 /** Matches saved under another version are dropped instead of loaded. */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export class Sim {
   time = 0;
@@ -139,7 +139,7 @@ export class Sim {
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, aim: 0, pitch: 0,
       dash: false, rooted: false, mount: 0, prevInteract: false, trace: [],
       hp: 1, alive: true, respawnAt: 0, out: false,
-      shieldOn: false, shield: 100, fuel: 100, air: false, ski: false, cd: [0, 0, 0],
+      shieldOn: false, shield: 100, fuel: 100, air: false, ski: false, heat: 0, cd: [0, 0, 0],
       shieldOffUntil: 0, camoUntil: 0, overUntil: 0, dashUntil: 0,
       revealedUntil: 0, blindUntil: 0, rootUntil: 0, buffUntil: 0,
       interactT: 0, prevAlt: false, riding: false, balance: 0,
@@ -167,7 +167,7 @@ export class Sim {
     p.vx = p.vy = p.vz = 0; p.mount = 0; p.trace = [];
     p.hp = CLASSES[p.cls].hp;
     p.alive = true;
-    p.shield = 100; p.shieldOn = false; p.fuel = 100;
+    p.shield = 100; p.shieldOn = false; p.fuel = 100; p.heat = 0;
     p.air = p.ski = p.riding = false;
     p.cd = [0, 0, 0];
     p.shieldOffUntil = p.camoUntil = p.overUntil = p.dashUntil = 0;

@@ -37,7 +37,7 @@ function self(sim: Sim, p: Player, input: Input): SelfView {
     x: r2(p.x), y: r2(p.y), z: r2(p.z), vx: r2(p.vx), vy: r2(p.vy), vz: r2(p.vz),
     air: p.air, dash: p.dash, ack: input.seq, mount: p.mount,
     hp: Math.ceil(p.hp), maxHp: CLASSES[p.cls].hp,
-    shield: Math.round(p.shield), shieldOn: p.shieldOn, shieldOff: left(p.shieldOffUntil), fuel: r2(p.fuel),
+    shield: Math.round(p.shield), shieldOn: p.shieldOn, shieldOff: left(p.shieldOffUntil), fuel: r2(p.fuel), heat: r2(p.heat),
     cd: [left(p.cd[0]), left(p.cd[1]), left(p.cd[2])],
     stealth: !watched, blind: sim.time < p.blindUntil, rooted: sim.time < p.rootUntil, buff: left(p.buffUntil),
     interact: input.interact ? r2(p.interactT / need) : 0,
@@ -133,12 +133,15 @@ function fxFor(sim: Sim, me: Player, underground: boolean, seen: { x: number; y:
   const deep = new Set(["breach", "telegraph", "emp", "thump", "eat", "surge", "boom", "blow"]);
   return sim.fx
     .filter((f) => (underground ? deep.has(f.k) : true))
+    // Someone falls only before the eyes of those who could see them.
+    .filter((f) => f.k !== "fall" || visible(sim, me, sim.player(f.id!)!))
     // Healing marks a body, so it is only shown together with that body.
     .filter((f) => f.k !== "heal" || seen.some((o) => Math.hypot(o.x - f.x, o.y - f.y) < 3))
     .filter((f) => f.k === "blow" || Math.hypot(f.x - me.x, f.y - me.y) < 1000)
     .map((f) => ({
       ...f, x: Math.round(f.x), y: Math.round(f.y),
       ...(f.z === undefined ? {} : { z: Math.round(f.z) }),
+      ...(f.vx === undefined ? {} : { vx: Math.round(f.vx), vy: Math.round(f.vy!) }),
       ...(f.x2 === undefined ? {} : { x2: Math.round(f.x2), y2: Math.round(f.y2!), z2: Math.round(f.z2 ?? 0) }),
     }));
 }

@@ -70,6 +70,8 @@ export const NOISE = {
   thumperPulse: 45,
   thumperBeat: 0.9,
   landingPulse: 8,
+  /** An explosion with a radius of 50 on or just above the sand; larger ones are louder. */
+  blast: 14,
   max: 63,
 };
 
@@ -79,6 +81,24 @@ export const MOVE = {
   skiGravity: 420, skiDrag: 0.35, skiMax: 270,
   fuelDrain: 28, fuelRegen: 14,
   gravity: 130, maxFall: 90, climb: 42, thrust: 330, ceiling: 70,
+  /** Share of the walking speed lost per unit of slope, the least that is left, and the most gained downhill. */
+  uphill: 0.6, steepest: 0.5, downhill: 1.08,
+  /** Sprinting heats up Harkonnen armour (per second, 0 to 100); above `hot` the sprint fades to a walk. Stillsuits keep cool. */
+  heat: 10, cool: 14, hot: 60,
+};
+
+/** How bullets, blades and blasts behave beyond the values of the single weapon. */
+export const BALLISTICS = {
+  /** Bullets keep their force for half of their range and lose up to this share until its end. */
+  falloff: 0.4,
+  /** Spread of a shooter who stands still, who runs, and who hangs in the air; a factor on the weapon's own. */
+  still: 0.6, running: 1.7, air: 1.9,
+  /** Damage of a hit in the head, and how much of the body counts as one. */
+  head: 1.5, headHeight: 3.5,
+  /** Darts and pistol bullets are slow enough to drop on their way. */
+  dartGravity: 45,
+  /** Speed that a blast gives to someone right beside it. */
+  shove: 170,
 };
 
 /** Body dimensions. People are drawn at heroic scale: 16 units tall. */
@@ -105,7 +125,8 @@ export const WORM = {
   /** Body radius per stage; riders stand on top of it. */
   radius: [21, 27, 34],
   speed: 210, breachSpeed: 340, diveSpeed: 165, telegraphSpeed: 120, riddenSpeed: 150,
-  turn: 2.2,
+  /** Radians per second in each stage: the longer the body, the wider the turn. */
+  turn: [2.5, 2.2, 1.85],
   telegraph: 0.5, breach: 1.1, recover: 0.9, breachCd: 5,
   mawRadius: 40, mawMomentumBonus: 15,
   /** Dive momentum needed to snatch jetpackers and ornithopters out of the air. */

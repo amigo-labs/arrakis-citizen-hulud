@@ -1,4 +1,4 @@
-import { CLASSES, MATCH, ORNI, SIZE, type Faction, type Goals } from "../shared/config.ts";
+import { CLASSES, MATCH, MOVE, ORNI, SIZE, type Faction, type Goals } from "../shared/config.ts";
 import { SIETCH, isRock, nearest } from "../shared/map.ts";
 import type { GameEnd, ScoreRow, Snapshot, Stats } from "../shared/protocol.ts";
 import type { Key } from "../shared/text.ts";
@@ -59,6 +59,7 @@ export function updateHud(s: Snapshot, goals: Goals) {
       const danger = t(you.seismic > 0.66 ? "CRITICAL" : you.seismic > 0.25 ? "RISING" : "LOW");
       bars += bar(t("Holtzman shield"), you.shieldOff > 0 ? t("offline {0} s", Math.ceil(you.shieldOff)) : you.shieldOn ? t("ON") : score.generatorDown > 0 ? t("no recharge {0} s", Math.ceil(score.generatorDown)) : t("off"), you.shield / 100)
         + bar(t("Jetpack fuel"), "", you.fuel / 100, "#d9a441")
+        + bar(t("Heat in the armour"), you.heat > MOVE.hot ? t("too hot to sprint") : "", you.heat / 100, you.heat > MOVE.hot ? "#ff4a2a" : "#b9763a")
         + bar(t("Worm attraction"), danger, you.seismic, you.seismic > 0.66 ? "#ff4a2a" : "#d98a41");
     }
     if (you.buff > 0) bars += bar(t("Smuggler tech: +50% damage"), `${Math.ceil(you.buff)} s`, you.buff / 25);

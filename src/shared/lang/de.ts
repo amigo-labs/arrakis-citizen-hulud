@@ -225,6 +225,8 @@ export const de = {
   "off": "aus",
   "no recharge {0} s": "lädt nicht {0} s",
   "Jetpack fuel": "Jetpack-Treibstoff",
+  "Heat in the armour": "Hitze in der Rüstung",
+  "too hot to sprint": "zu heiß zum Sprinten",
   "Worm attraction": "Wurmgefahr",
   "Smuggler tech: +50% damage": "Schmugglertechnik: +50 % Schaden",
   "Shield": "Schild",

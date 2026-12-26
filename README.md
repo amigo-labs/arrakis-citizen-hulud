@@ -51,8 +51,10 @@ else has won when time runs out.
 ## Your first match
 
 1. Enter a name, pick a side and press **Play now**. Short lessons explain the controls while you play.
-2. Stay on rock when the worm is near: he cannot follow you there. On sand, everything you do makes noise.
-3. When you die, pick another class with the number keys for your next respawn.
+2. Stay on rock when the worm is near: he cannot follow you there. On sand, everything you do makes noise,
+   and explosions call him too.
+3. Stand still to aim well, and aim at the head. Harkonnen armour gets hot when you sprint, so save it for when it counts.
+4. When you die, pick another class with the number keys for your next respawn.
 
 A match lasts up to 25 minutes. If your connection drops, your place is kept for a minute until you are back.
 

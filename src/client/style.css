@@ -35,7 +35,7 @@ kbd { font: 600 .85em system-ui, sans-serif; border: 1px solid #ffffff50; paddin
 #coach b { color: var(--accent); font-size: 12px; }
 #coach small { opacity: .7; font-size: 12px; }
 #map { position: absolute; right: 16px; bottom: 18px; width: 240px; height: 149px; }
-@media (max-width: 1180px) { #slots { bottom: 180px; } }
+@media (max-width: 1180px) { #slots { bottom: 180px; } #bars { gap: 3px; padding: 6px 12px; } }
 
 #menu { position: fixed; inset: 0; display: grid; place-items: center; overflow: auto; padding: 24px; background: linear-gradient(#2b140850, #120b06d8); }
 #join { width: min(620px, 100%); display: grid; gap: 14px; }

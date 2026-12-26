@@ -1,4 +1,4 @@
-import { CLASSES, GEAR, WORM, teams } from "../shared/config.ts";
+import { BALLISTICS, CLASSES, GEAR, WORM, teams } from "../shared/config.ts";
 import {
   CELL, COLS, FORTRESS, FREIGHTER, H, ROWS, SIETCH, W, angleDiff, clamp, dist, ground, isRock, nearest, slope, traceWorld, wallBetween, type Vec2, type Vec3,
 } from "../shared/map.ts";
@@ -159,6 +159,9 @@ export class Bots {
     input.aim = Math.atan2(y - p.y, x - p.x) + (sim.rand() - 0.5) * 2 * error;
     input.reach = Math.hypot(x - p.x, y - p.y);
     input.pitch = Math.atan2(t.z + height - (p.z + GEAR.eye), Math.max(10, input.reach)) + (sim.rand() - 0.5) * error * 0.6;
+    // Darts drop on their way.
+    const dart = CLASSES[p.cls].secondary;
+    if (input.alt && dart.kind === "projectile" && !dart.blast) input.pitch += (BALLISTICS.dartGravity * input.reach) / (2 * dart.speed! ** 2);
   }
 
   /** Distance to wormsign if the player could notice it. */

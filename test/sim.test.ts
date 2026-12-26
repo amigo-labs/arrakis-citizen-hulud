@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { DT, GADGET, GENERATOR, MATCH, WORM, type ClassId } from "../src/shared/config.ts";
-import { CENTER, FORTRESS, FREIGHTER, H, OUTPOST_SITES, SIETCH, W, ground, isRock, traceWorld, wallBetween } from "../src/shared/map.ts";
+import { BALLISTICS, CLASSES, DT, GADGET, GENERATOR, MATCH, MOVE, WORM, type ClassId } from "../src/shared/config.ts";
+import { CENTER, FORTRESS, FREIGHTER, H, OUTPOST_SITES, SIETCH, W, ground, isRock, slope, traceWorld, wallBetween } from "../src/shared/map.ts";
 import { emptyInput, type Input } from "../src/shared/protocol.ts";
 import { navigate } from "../src/server/nav.ts";
 import { Bots } from "../src/server/bots.ts";
-import { canSee, damagePlayer, damageUnit } from "../src/sim/combat.ts";
+import { canSee, damagePlayer, damageUnit, explode, fireHitscan } from "../src/sim/combat.ts";
 import { Sim, type Player } from "../src/sim/state.ts";
 import { stepSim } from "../src/sim/step.ts";
 import { tryHook } from "../src/sim/worm.ts";
@@ -345,6 +345,68 @@ describe("height and cover", () => {
       run(sim, 0.1);
       expect(f.hp < 124).toBe(hit);
     }
+  });
+});
+
+describe("realistic weapons and bodies", () => {
+  const plateau = OUTPOST_SITES[0];
+  const duel = (d: number, height: number) => {
+    const sim = empty(), h = byClass(sim, "recon"), f = byClass(sim, "trapper");
+    put(h, plateau.x - 30, plateau.y); put(f, h.x + d, h.y);
+    h.aim = 0; h.pitch = Math.atan2(f.z + height - (h.z + 13), d);
+    fireHitscan(sim, h, { dmg: 10, range: 100, spread: 0, type: "kinetic" });
+    return CLASSES.trapper.hp - f.hp;
+  };
+  test("bullets lose force over their range, and a hit in the head counts more", () => {
+    expect(duel(30, 8)).toBeCloseTo(10, 5);
+    const far = duel(80, 8);
+    expect(far).toBeLessThan(10);
+    expect(far).toBeGreaterThanOrEqual(10 * (1 - BALLISTICS.falloff));
+    expect(duel(30, 15)).toBeCloseTo(10 * BALLISTICS.head, 5);
+  });
+  test("a runner's shots stray further than those of someone who stands still", () => {
+    const stray = (vx: number) => {
+      const sim = empty(), h = byClass(sim, "trooper");
+      put(h, plateau.x, plateau.y); h.vx = vx;
+      let worst = 0;
+      for (let i = 0; i < 300; i++) fireHitscan(sim, h, { dmg: 1, range: 40, spread: 0.1, type: "kinetic" });
+      for (const s of sim.fx) worst = Math.max(worst, Math.abs(Math.atan2(s.y2! - h.y, s.x2! - h.x)));
+      return worst;
+    };
+    expect(stray(0)).toBeLessThan(0.1 * BALLISTICS.still + 0.001);
+    expect(stray(115)).toBeGreaterThan(0.1);
+  });
+  test("a blast throws people away from it, and the worm feels it on sand but not on rock", () => {
+    for (const [at, felt] of [[SAND, true], [plateau, false]] as const) {
+      const sim = empty(), h = byClass(sim, "trooper"), f = byClass(sim, "trapper");
+      put(h, 2500, 1300); put(f, at.x + 20, at.y);
+      explode(sim, { x: at.x, y: at.y, z: ground(at.x, at.y) + 2 }, 50, 10, 1, h);
+      expect(f.vx).toBeGreaterThan(20);
+      expect(sim.vibrationAt(at.x, at.y) > 1).toBe(felt);
+    }
+  });
+  test("armour overheats in a long sprint and cools down again", () => {
+    const sim = empty(), h = byClass(sim, "trooper"), f = byClass(sim, "trapper");
+    put(f, 2500, 1300); put(h, plateau.x, plateau.y);
+    const pace = () => { put(h, plateau.x, plateau.y); run(sim, 0.4); return Math.hypot(h.vx, h.vy); };
+    hold(sim, h, { mx: 1, shift: true });
+    const fresh = pace();
+    h.heat = 100;
+    expect(pace()).toBeLessThan(fresh * 0.75);
+    hold(sim, h, {});
+    run(sim, 100 / MOVE.cool + 0.5);
+    expect(h.heat).toBe(0);
+  });
+  test("walking up a dune is slower than walking down", () => {
+    let at = SAND, steep = 0;
+    for (let x = 1500; x < 1700; x += 5) { const g = slope(x, SAND.y).x; if (g > steep) { steep = g; at = { x, y: SAND.y }; } }
+    const pace = (mx: number) => {
+      const sim = empty(), f = byClass(sim, "trapper");
+      put(f, at.x, at.y); hold(sim, f, { mx }); run(sim, 0.3);
+      return Math.abs(f.vx);
+    };
+    expect(steep).toBeGreaterThan(0.1);
+    expect(pace(1)).toBeLessThan(pace(-1));
   });
 });
 

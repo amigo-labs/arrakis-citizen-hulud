@@ -5,6 +5,7 @@ import { parse, Room, type Client } from "../src/server/room.ts";
 import { snapshotFor } from "../src/server/view.ts";
 import { moodOf } from "../src/client/sound/music.ts";
 import { ground, H, SIETCH, W } from "../src/shared/map.ts";
+import { kill } from "../src/sim/combat.ts";
 import { Sim } from "../src/sim/state.ts";
 import { SIZE, lineup, teams, validSize } from "../src/shared/config.ts";
 
@@ -324,6 +325,22 @@ describe("fog of war", () => {
     sim.fx = [{ k: "heal", x: fremen.x, y: fremen.y }];
     expect(snapshotFor(sim, hark).fx).toEqual([]);
     expect(snapshotFor(sim, fremen).fx.length).toBe(1);
+  });
+  test("a fall is shown only to those who could see the fallen", () => {
+    const { sim, fremen, hark, worm } = setup();
+    Object.assign(sim.worm, { x: 1600, y: 1150 }); worm.x = 1600; worm.y = 1150;
+    Object.assign(hark, { x: 1600, y: 1150, z: ground(1600, 1150) });
+    Object.assign(fremen, { x: 1660, y: 1150, z: ground(1660, 1150), vx: 0, vy: 0 });
+    const falls = (p: typeof hark) => snapshotFor(sim, p).fx.filter((f) => f.k === "fall").map((f) => f.id);
+    kill(sim, fremen, hark);
+    expect(falls(hark)).toEqual([fremen.id]);
+    expect(falls(fremen)).toEqual([fremen.id]);
+    expect(falls(worm)).toEqual([]);
+    fremen.camoUntil = 99;
+    expect(falls(hark)).toEqual([]);
+    fremen.camoUntil = 0;
+    Object.assign(hark, { x: SIETCH.x, y: SIETCH.y, z: ground(SIETCH.x, SIETCH.y) });
+    expect(falls(hark)).toEqual([]);
   });
   test("enemies behind a labyrinth wall are not sent", () => {
     const { sim, fremen, hark } = setup();

@@ -1,4 +1,6 @@
+import { CLASSES } from "../../shared/config.ts";
 import { FORTRESS, FREIGHTER, H, SIETCH, W, ground, type Vec3 } from "../../shared/map.ts";
+import { unsteady } from "../../shared/move.ts";
 import { CALLS, type CallKind, type Snapshot } from "../../shared/protocol.ts";
 import { U, bakeMap } from "./terrain.ts";
 import { reachOf, type Scene, type View } from "./scene.ts";
@@ -115,15 +117,20 @@ export class Overlay {
     }
   }
 
+  private gap = 5;
   private crosshair(s: Snapshot, aim: Vec3, x: number, y: number) {
     const { ctx } = this;
     const d = Math.hypot(aim.x - s.you.x, aim.y - s.you.y);
     const foe = s.players.some((p) => p.faction !== s.you.faction && Math.hypot(p.x - aim.x, p.y - aim.y) < 12 && Math.abs(aim.z - p.z - 8) < 14);
     ctx.globalAlpha = d <= reachOf(s) + 10 ? 1 : 0.4;
+    // The gap shows how far shots stray: wider in a run and in the air, narrow for those who stand still.
+    const gun = CLASSES[s.you.cls].primary, stray = !s.you.mount && gun.kind === "hitscan" ? (gun.spread ?? 0) * unsteady(s.you) : 0;
+    this.gap += (5 + Math.min(34, stray * y * 0.55) - this.gap) * 0.25;
+    const g = this.gap;
     for (const [color, width] of [["rgba(0,0,0,.6)", 4], [foe ? "#ff5a3a" : "#fff6e0", 1.6]] as const) {
       ctx.strokeStyle = color; ctx.lineWidth = width;
       ctx.beginPath();
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx * 5, y + dy * 5); ctx.lineTo(x + dx * 12, y + dy * 12); }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx * g, y + dy * g); ctx.lineTo(x + dx * (g + 7), y + dy * (g + 7)); }
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
