@@ -2,7 +2,7 @@
 
 ![Arrakis: Citizen Hulud](docs/images/logo.jpg)
 
-**One giant sandworm. Five Harkonnen. Six Fremen. One desert.** For 5 to 15 players; bots fill every empty place.
+**One giant sandworm. House Harkonnen. The Fremen. One desert.** Play with friends or alone; bots can fill the empty places.
 
 Three sides fight over Arrakis, and none of them plays like the others: armoured soldiers with jetpacks, desert
 warriors who strike from hiding, and a single player who *is* the worm.

@@ -6,8 +6,8 @@
   - *Giants: Citizen Kabuto* (2000): Asymmetric 3-faction multiplayer chaos (squad with jetpacks vs. agile faction with base/guerilla mechanics vs. 1 giant playable monster), vast sun-drenched terrain, dry humor/epic contrast.
   - *Heart of Darkness* (1998) / *Another World* (1991): Environmental storytelling, vulnerability vs. overwhelming threats, readable silhouettes, tactile animations.
   - *Dune* Universe: Spice economy, Holtzman shield dilemma, Fremen desert mastery, Shai-Hulud as an unstoppable force of nature.
-- **Target Player Count:** **12 Players** per match (1v5v6 split).
-  - *(Historical context: Original Giants: Citizen Kabuto is hard-capped at 10 players in its network code, so this is built from scratch for 12 players.)*
+- **Target Player Count:** **5 to 15 Players** per match: one worm, the rest split evenly (up to 1v7v7). Standard is 12 (1v5v6 split).
+  - *(Historical context: Original Giants: Citizen Kabuto is hard-capped at 10 players in its network code, so this is built from scratch for up to 15 players.)*
 - **Match Duration:** **20–30 minutes** per round.
 - **Core Gameplay Loop ("Rock-Paper-Scissors" + Comeback Dynamics):**
   - **Harkonnen beat Fremen** in open firefights (Holtzman shields deflect fast projectiles; Suspensor jetpacks grant vertical high ground).
