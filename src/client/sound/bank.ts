@@ -16,18 +16,35 @@ function patter(k: Kit, count: number, from: number, to: number, low: number, hi
   }
 }
 
-/** A gunshot: snap, body, and the echo that open desert throws back. */
-const gun = (len: number, snap: number, body: number, punch: number, echo: number): Recipe => ({ len, make(k) {
-  const d = k.drive(3); d.connect(k.out);
-  k.into(d, k.noise("white", 0, 0.05), k.filter("highpass", snap), k.hit(1.5, 0.07));
-  k.into(d, k.noise("white", 0, len), k.filter("lowpass", [[0, snap * 2.2], [len * 0.4, 700]]), k.hit(1.1, len * 0.6));
-  k.into(d, k.osc("sine", [[0, body * 2.6], [0.05, body], [0.22, body * 0.6]], 0, 0.3), k.hit(punch * 0.62, 0.2));
-  if (echo) for (const [t, v] of [[0.13, 1], [0.27, 0.6], [0.46, 0.35]]) k.play(k.noise("white", t, len), k.filter("lowpass", 1100 - t * 1300), k.hit(echo * v, 0.3, t));
+interface Gun { crack: number; body: number; tail: number; bolt?: number; far?: boolean }
+/**
+ * A gunshot: a pressure jump of a few milliseconds, hot gas whose bright part dies at once, the working parts of the
+ * weapon, and then the open desert, which rolls on for much longer than the shot. Hardly any of it has a pitch.
+ */
+const gun = (len: number, { crack, body, tail, bolt = 0, far }: Gun): Recipe => ({ len, make(k) {
+  const d = k.drive(2.4); d.connect(k.out);
+  if (!far) {
+    // The jump itself goes past the distortion, or the body would swallow it.
+    k.play(k.noise("white", 0, 0.08), k.filter("highpass", crack), k.hit(2.1, 0.06));
+    k.into(d, k.noise("white", 0, 0.4), k.filter("lowpass", [[0, 11000], [0.02, crack * 2.6], [0.1, crack * 0.7], [0.36, 260]], 0.4), k.hit(2.4, 0.34));
+  }
+  k.into(d, k.noise("brown", 0, 0.4), k.filter("lowpass", [[0, body * 9], [0.05, body * 3.5], [0.3, body * 1.4]], 0.5), k.gain(far ? [[0, 0], [0.02, 1.8], [0.07, 0.9], [0.38, 0]] : [[0, 0], [0.003, 1.1], [0.035, 0.45], [0.16, 0]]));
+  k.into(d, k.osc("sine", [[0, body * 1.8], [0.03, body], [0.12, body * 0.7]], 0, 0.16), k.hit(0.3, 0.12));
+  if (bolt) for (const t of [0.05, 0.05 + bolt]) {
+    k.play(k.noise("white", t, t + 0.03), k.filter("bandpass", r(2600, 3600), 1.6), k.hit(0.3, 0.024, t));
+    metal(k, r(1500, 1900), 0.07, 0.05, t);
+  }
+  // First the ground close by, then the dunes, then blurred answers from distant rock.
+  k.play(k.noise("white", 0, len), k.filter("lowpass", [[0, 2800], [0.1, 1100], [len * 0.5, 420], [len, 190]], 0.4), k.filter("highpass", 110), k.rough(16, 0.6), k.gain([[0, 0], [0.015, tail], [0.09, tail * 0.6], [len * 0.35, tail * 0.26], [len * 0.7, tail * 0.08], [len, 0]]));
+  for (const [t, v] of [[0.19, 1], [0.31, 0.55], [0.49, 0.45], [0.78, 0.25]]) if (t < len - 0.25) {
+    k.play(k.noise("white", t, len), k.filter("bandpass", 620 - t * 330, 0.5), k.gain([[0, 0], [t, 0], [t + 0.04, tail * 0.7 * v], [Math.min(len, t + 0.3), 0]]));
+  }
 } });
 
 /** Struck metal: partials that do not form a chord. */
 function metal(k: Kit, base: number, level: number, len: number, from = 0) {
   for (const [n, v] of [[1, 1], [1.47, 0.7], [2.09, 0.6], [2.56, 0.5], [3.38, 0.4], [4.9, 0.25], [6.7, 0.16]]) {
+    if (base * n > 14_000) break;
     k.play(k.osc("sine", base * n * r(0.985, 1.015), from, from + len), k.hit(level * v * 0.3, len / Math.sqrt(n), from));
   }
 }
@@ -47,9 +64,12 @@ function roar(k: Kit, at: number, len: number, level: number) {
   raw.connect(growl);
   for (const f of [41, 55.4, 62, 83, 124.6]) {
     const x = r(0.99, 1.01);
-    k.osc("sawtooth", [[at, f * x * 0.8], [at + len * 0.18, f * x * 1.45], [at + len * 0.5, f * x * 1.1], [at + len, f * x * 0.55]], at, at + len).connect(raw);
+    const o = k.osc("sawtooth", [[at, f * x * 0.8], [at + len * 0.18, f * x * 1.45], [at + len * 0.5, f * x * 1.1], [at + len, f * x * 0.55]], at, at + len);
+    // Folds of flesh as long as a harvester do not swing evenly.
+    k.wander(11, f * 0.07, at, at + len).connect(o.frequency);
+    o.connect(raw);
   }
-  k.into(raw, k.noise("brown", at, at + len), k.gain(1.6));
+  k.into(raw, k.noise("brown", at, at + len), k.rough(24, 0.8), k.gain(2.6));
   throat(k, growl, [
     [[[at, 180], [at + len * 0.2, 430], [at + len, 170]], 2.2, 2.4],
     [[[at, 600], [at + len * 0.22, 1150], [at + len, 480]], 2.4, 3.4],
@@ -58,16 +78,30 @@ function roar(k: Kit, at: number, len: number, level: number) {
   ], crush);
 }
 
-const step = (sand: boolean, heavy: boolean): Recipe => ({ len: 0.24, peak: 0.6, make(k) {
-  if (sand) {
-    k.play(k.noise("white"), k.filter("bandpass", [[0, 900], [0.2, 2300]], 0.8), k.gain([[0, 0], [0.03, 0.6], [0.09, 0.25], [0.13, 0.4], [0.23, 0]]));
-    k.play(k.osc("sine", [[0, 110], [0.1, 50]]), k.hit(heavy ? 0.7 : 0.3, 0.13));
-  } else {
-    k.play(k.noise("white"), k.filter("bandpass", 1700, 1.2), k.hit(0.9, 0.06));
-    k.play(k.osc("sine", [[0, 170], [0.08, 70]]), k.hit(heavy ? 1 : 0.5, 0.12));
-    k.play(k.noise("white", 0.05), k.filter("highpass", 3500), k.hit(0.16, 0.12, 0.05));
+/** Grains that are pressed together: dense at first, then a few late ones. */
+function crunch(k: Kit, count: number, from: number, to: number, low: number, high: number, level: number) {
+  for (let i = 0; i < count; i++) {
+    const t = from + (to - from) * Math.random() ** 1.3, len = r(0.003, 0.011);
+    k.play(k.noise("white", t, t + len), k.filter("bandpass", r(low, high), 1.1), k.hit(level * r(0.25, 1), len, t));
   }
-  if (heavy) metal(k, 610, 0.25, 0.14, 0.01);
+}
+
+/** Heel, then the ball of the foot. Sand gives way and crunches; rock clicks and scrapes. Armour adds its weight and its buckles. */
+const step = (sand: boolean, heavy: boolean): Recipe => ({ len: 0.34, peak: 0.6, make(k) {
+  if (sand) {
+    for (const [t, v] of [[0, 1], [0.12, 0.62]]) {
+      crunch(k, 46, t, t + 0.1, 600, 4600, 0.75 * v);
+      k.play(k.noise("white", t, t + 0.13), k.filter("lowpass", 2400, 0.4), k.filter("highpass", 320), k.rough(70, 0.9), k.gain([[0, 0], [t, 0], [t + 0.018, 0.42 * v], [t + 0.12, 0]]));
+      k.play(k.noise("brown", t, t + 0.1), k.filter("lowpass", heavy ? 150 : 210), k.gain([[0, 0], [t, 0], [t + 0.012, (heavy ? 0.62 : 0.2) * v], [t + 0.07, 0]]));
+    }
+  } else {
+    k.play(k.noise("white", 0, 0.03), k.filter("bandpass", heavy ? 1100 : 1700, 0.9), k.hit(1, 0.022));
+    k.play(k.noise("brown", 0, 0.1), k.filter("lowpass", heavy ? 260 : 420), k.hit(heavy ? 1.6 : 0.8, 0.07));
+    k.play(k.noise("white", 0.08, 0.1), k.filter("bandpass", 1500, 1), k.hit(0.35, 0.02, 0.08));
+    k.play(k.noise("white", 0.09, 0.24), k.filter("bandpass", 2900, 0.6), k.rough(60, 1), k.gain([[0, 0], [0.09, 0], [0.12, 0.12], [0.23, 0]]));
+    crunch(k, 12, 0.01, 0.24, 2600, 6500, 0.35);
+  }
+  if (heavy) for (let i = 0; i < 4; i++) { const t = r(0.015, 0.2); metal(k, r(1100, 2700), r(0.03, 0.08), 0.035, t); }
 } });
 
 /** Notes from D1 (36.71 Hz). */
@@ -84,7 +118,8 @@ export const RECIPES = {
   breach: { len: 7, stereo: true, make(k) {
     // The ground gives way …
     k.play(k.noise("white", 0, 0.14), k.filter("highpass", 500), k.hit(1.1, 0.13));
-    k.play(k.osc("sine", [[0, 125], [0.18, 52], [1.2, 27], [3, 21]], 0, 3), k.drive(2.6), k.hit(1.5, 3));
+    k.play(k.osc("sine", [[0, 125], [0.18, 52], [1.2, 27], [3, 21]], 0, 3), k.rough(9, 0.6), k.drive(2.6), k.hit(1.1, 3));
+    k.play(k.noise("white", 0, 2.2), k.filter("lowpass", [[0, 5200], [0.2, 1300], [2, 240]], 0.4), k.rough(12, 0.8), k.drive(3), k.gain([[0, 0], [0.012, 1.5], [0.5, 0.8], [2.1, 0]]));
     k.play(k.osc("triangle", [[0, 62], [0.6, 33], [2, 24]], 0, 2.4), k.drive(5), k.filter("lowpass", 260), k.hit(0.9, 2.3));
     k.play(k.noise("brown", 0, 5), k.filter("lowpass", [[0, 900], [4.5, 70]]), k.drive(2), k.gain([[0, 0], [0.04, 1], [0.9, 0.5], [4.8, 0]]));
     // … the Maker screams …
@@ -141,12 +176,45 @@ export const RECIPES = {
   } },
 
   // ---- Weapons and explosions
-  repeater: gun(0.34, 1500, 88, 1.1, 0.16),
-  smg: gun(0.24, 2300, 125, 0.7, 0.1),
-  shotgun: gun(0.7, 850, 62, 1.5, 0.3),
-  rifle: gun(1.1, 1700, 74, 1.4, 0.42),
-  gatling: gun(0.26, 1100, 66, 1.3, 0.14),
-  maula: gun(0.6, 1000, 80, 1.2, 0.2),
+  repeater: gun(0.75, { crack: 1700, body: 82, tail: 0.3, bolt: 0.028 }),
+  smg: gun(0.5, { crack: 2500, body: 118, tail: 0.2, bolt: 0.022 }),
+  shotgun: gun(1.2, { crack: 900, body: 58, tail: 0.42 }),
+  rifle: gun(1.7, { crack: 2100, body: 68, tail: 0.5 }),
+  gatling: gun(0.6, { crack: 1300, body: 66, tail: 0.3, bolt: 0.016 }),
+  maula: gun(1, { crack: 1100, body: 74, tail: 0.34 }),
+  /** Any gun from so far away that the sand has swallowed the crack. */
+  farGun: gun(1.6, { crack: 0, body: 62, tail: 0.75, far: true }),
+  /** A bullet that passes close to the ear is faster than its own sound. */
+  whizz: { len: 0.3, peak: 0.8, make(k) {
+    k.play(k.noise("white", 0, 0.01), k.filter("highpass", 2600), k.hit(2, 0.005));
+    k.play(k.noise("white", 0, 0.28), k.filter("bandpass", [[0, 6200], [0.05, 3600], [0.26, 1300]], 1.3), k.gain([[0, 0], [0.004, 0.6], [0.05, 0.3], [0.27, 0]]));
+  } },
+  hitSand: { len: 0.3, peak: 0.9, make(k) {
+    k.play(k.noise("brown", 0, 0.12), k.filter("lowpass", 420), k.hit(1.6, 0.07));
+    k.play(k.noise("white", 0, 0.12), k.filter("bandpass", 1300, 0.6), k.hit(0.7, 0.05));
+    crunch(k, 34, 0.02, 0.28, 1500, 6000, 0.32);
+  } },
+  hitRock: { len: 0.5, peak: 0.9, make(k) {
+    k.play(k.noise("white", 0, 0.03), k.filter("highpass", 1900), k.hit(1.4, 0.014));
+    k.play(k.noise("white", 0, 0.1), k.filter("bandpass", 950, 0.8), k.hit(0.8, 0.05));
+    crunch(k, 26, 0.02, 0.45, 2500, 8000, 0.6);
+  } },
+  /** The bullet itself flies on, tumbling. */
+  ricochet: { len: 0.7, peak: 0.5, make(k) {
+    k.play(k.noise("white", 0, 0.03), k.filter("highpass", 1900), k.hit(1, 0.02));
+    const whine = k.osc("sine", [[0, 3300], [0.6, 1350]], 0, 0.68); k.wander(30, 90).connect(whine.frequency);
+    k.play(whine, k.throb([[0, 61], [0.6, 34]], 0.8), k.gain([[0, 0], [0.02, 0.3], [0.3, 0.12], [0.66, 0]]));
+    k.play(k.noise("white"), k.filter("bandpass", [[0, 3600], [0.6, 1500]], 3), k.gain([[0, 0], [0.02, 0.5], [0.6, 0]]));
+  } },
+  /** Somebody goes down in full gear. */
+  bodyFall: { len: 1.1, peak: 0.8, make(k) {
+    for (const [t, v] of [[0.3, 0.45], [0.74, 1]]) {
+      k.play(k.noise("brown", t, t + 0.3), k.filter("lowpass", 190), k.drive(2), k.gain([[0, 0], [t, 0], [t + 0.012, 0.9 * v], [t + 0.2, 0]]));
+      k.play(k.noise("white", t, t + 0.2), k.filter("bandpass", 700, 0.5), k.rough(40, 0.8), k.gain([[0, 0], [t, 0], [t + 0.02, 0.8 * v], [t + 0.17, 0]]));
+      crunch(k, 40, t, t + 0.28, 700, 3500, 0.35 * v);
+    }
+    for (let i = 0; i < 5; i++) metal(k, r(700, 1900), r(0.04, 0.1), 0.07, r(0.68, 0.9));
+  } },
   needle: { len: 0.4, peak: 0.7, make(k) {
     k.play(k.osc("sine", [[0, 5200], [0.07, 900], [0.2, 420]], 0, 0.25), k.hit(0.6, 0.2));
     k.play(k.noise("white"), k.filter("bandpass", [[0, 5000], [0.3, 1100]], 1.4), k.hit(0.8, 0.26));
@@ -161,18 +229,25 @@ export const RECIPES = {
     metal(k, 1720, 0.6, 0.45, 0.06);
   } },
   flame: { len: 0.4, peak: 0.6, make(k) {
-    k.play(k.noise("brown"), k.filter("bandpass", [[0, 380], [0.35, 900]], 0.6), k.throb(27, 0.6), k.drive(2.5), k.gain([[0, 0], [0.06, 1], [0.39, 0]]));
-    k.play(k.noise("white"), k.filter("highpass", 2600), k.throb(19, 0.8), k.gain([[0, 0], [0.08, 0.16], [0.39, 0]]));
+    k.play(k.noise("brown"), k.filter("bandpass", [[0, 380], [0.35, 900]], 0.5), k.rough(30, 0.9), k.drive(2.5), k.gain([[0, 0], [0.06, 1], [0.39, 0]]));
+    k.play(k.noise("white"), k.filter("highpass", 2600), k.rough(24, 1), k.gain([[0, 0], [0.08, 0.16], [0.39, 0]]));
   } },
   hiss: { len: 0.4, peak: 0.4, make(k) {
     k.play(k.noise("white"), k.filter("bandpass", 4300, 0.9), k.throb(33, 0.5), k.gain([[0, 0], [0.05, 1], [0.39, 0]]));
   } },
-  boom: { len: 3.6, stereo: true, make(k) {
-    k.play(k.noise("white", 0, 0.1), k.filter("highpass", 900), k.hit(1, 0.09));
-    k.play(k.osc("sine", [[0, 145], [0.12, 58], [1, 26]], 0, 1.6), k.drive(3), k.hit(1.4, 1.5));
-    k.play(k.noise("white", 0, 2.2), k.filter("lowpass", [[0, 5200], [0.35, 900], [2, 130]]), k.drive(3), k.hit(1.3, 2.1));
-    k.play(k.noise("brown", 0.05), k.filter("lowpass", 240), k.throb(7, 0.5), k.gain([[0, 0], [0.2, 0.9], [3.5, 0]]));
-    patter(k, 55, 0.25, 3.3, 500, 4500, 0.5, 0.07);
+  boom: { len: 5, stereo: true, make(k) {
+    // The shock, the blast behind it, and earth that is thrown up.
+    k.play(k.noise("white", 0, 0.03), k.filter("highpass", 700), k.hit(1.6, 0.014));
+    k.play(k.noise("white", 0, 1.4), k.filter("lowpass", [[0, 8000], [0.03, 2600], [0.25, 620], [1.3, 120]], 0.4), k.drive(3), k.hit(2.2, 1.7));
+    k.play(k.noise("brown", 0, 2.6), k.filter("lowpass", [[0, 420], [0.3, 150], [2.4, 60]], 0.6), k.drive(3), k.gain([[0, 0], [0.006, 1.3], [0.25, 0.8], [2.5, 0]]));
+    k.play(k.osc("sine", [[0, 96], [0.12, 47], [0.9, 27]], 0, 1.1), k.hit(0.6, 0.9));
+    // The land rolls it back and forth, differently on each side.
+    for (const side of [-0.7, 0.7]) {
+      const pan = k.ctx.createStereoPanner(); pan.pan.value = side; pan.connect(k.out);
+      k.into(pan, k.noise("white", 0.08), k.filter("lowpass", [[0, 900], [1, 380], [5, 130]], 0.4), k.rough(5, 1), k.gain([[0, 0], [0.08, 0], [0.24, 1.1], [1.4, 0.55], [4.9, 0]]));
+    }
+    patter(k, 60, 0.3, 3.4, 300, 2200, 0.4, 0.05);
+    crunch(k, 260, 0.5, 3.2, 1200, 5200, 0.16);
   } },
   hurt: { len: 0.4, peak: 0.8, make(k) {
     k.play(k.osc("sine", [[0, 150], [0.12, 48]], 0, 0.3), k.drive(4), k.hit(1, 0.28));
@@ -228,46 +303,60 @@ export const RECIPES = {
   wind: { len: 11, stereo: true, loop: true, peak: 0.7, make(k) {
     for (const [side, f, gust] of [[-0.8, 380, 0.17], [0.8, 460, 0.23], [0, 240, 0.11]]) {
       const pan = k.ctx.createStereoPanner(); pan.pan.value = side; pan.connect(k.out);
-      k.into(pan, k.noise("white"), k.filter("bandpass", [[0, f], [3, f * 1.7], [6, f * 0.8], [9, f * 1.4], [13, f]], 1.4), k.throb(gust, 0.8), k.gain(0.9));
-      k.into(pan, k.noise("white"), k.filter("highpass", 5200), k.throb(gust * 1.7, 0.9), k.gain(0.05));
+      k.into(pan, k.noise("white"), k.filter("bandpass", [[0, f], [3, f * 1.7], [6, f * 0.8], [9, f * 1.4], [13, f]], 0.8), k.rough(gust * 4, 1.1), k.gain(0.9));
+      // Air that rumbles in the ears, and sand that streams over the ground.
+      k.into(pan, k.noise("brown"), k.filter("lowpass", 130), k.rough(2.4, 1.3), k.gain(0.24));
+      k.into(pan, k.noise("white"), k.filter("highpass", 4200, 0.4), k.rough(1.3, 1.4), k.rough(38, 0.5), k.gain(0.075));
     }
   } },
   storm: { len: 8, stereo: true, loop: true, make(k) {
-    k.play(k.noise("brown"), k.filter("lowpass", 420), k.throb(0.4, 0.5), k.drive(2.5), k.gain(1));
-    for (const f of [560, 910, 1480]) k.play(k.noise("white"), k.filter("bandpass", [[0, f], [2.6, f * 1.5], [5, f * 0.75], [10, f]], 5), k.throb(r(0.3, 0.7), 0.8), k.gain(0.9));
-    k.play(k.noise("white"), k.filter("highpass", 3800), k.throb(11, 0.5), k.gain(0.16));
+    k.play(k.noise("brown"), k.filter("lowpass", 420), k.rough(1.6, 0.9), k.drive(2.5), k.gain(1));
+    for (const f of [560, 910, 1480]) k.play(k.noise("white"), k.filter("bandpass", [[0, f], [2.6, f * 1.5], [5, f * 0.75], [10, f]], 2.6), k.rough(1.1, 1.2), k.gain(0.7));
+    k.play(k.noise("white"), k.filter("highpass", 3400), k.rough(26, 0.9), k.gain(0.24));
   } },
   /** Something enormous grinds through the sand below. */
   grind: { len: 6, loop: true, make(k) {
     k.play(k.osc("sine", 31), k.throb(1.5, 0.6), k.drive(3), k.gain(0.9));
     k.play(k.osc("sine", 43.7), k.throb(2.3, 0.7), k.drive(2), k.gain(0.5));
-    k.play(k.noise("brown"), k.filter("lowpass", 190), k.throb(3.7, 0.6), k.drive(3), k.gain(1.2));
-    k.play(k.noise("white"), k.filter("bandpass", 700, 0.7), k.throb(13, 0.9, "sawtooth"), k.throb(1.1, 0.7), k.gain(0.22));
+    k.play(k.noise("brown"), k.filter("lowpass", 190), k.rough(4, 1), k.drive(3), k.gain(1.3));
+    k.play(k.noise("white"), k.filter("bandpass", 700, 0.5), k.rough(19, 1.1), k.rough(1.2, 0.9), k.gain(0.3));
   } },
-  jet: { len: 2.4, loop: true, peak: 0.7, make(k) {
-    k.play(k.noise("white"), k.filter("bandpass", 950, 0.6), k.throb(31, 0.35), k.gain(0.8));
-    k.play(k.noise("brown"), k.filter("lowpass", 300), k.drive(3), k.gain(0.9));
-    k.play(k.osc("sawtooth", 92), k.throb(23, 0.5), k.filter("lowpass", 500), k.gain(0.3));
+  jet: { len: 4, loop: true, peak: 0.7, make(k) {
+    k.play(k.noise("white"), k.filter("bandpass", 1250, 0.4), k.rough(34, 0.7), k.gain(0.75));
+    k.play(k.noise("brown"), k.filter("lowpass", 340), k.rough(17, 0.8), k.drive(3), k.gain(0.95));
+    k.play(k.noise("white"), k.filter("highpass", 4500), k.gain(0.11));
+    const pump = k.osc("sawtooth", 171); k.wander(5, 7).connect(pump.frequency);
+    k.play(pump, k.filter("bandpass", 900, 0.8), k.gain(0.09));
   } },
-  harvester: { len: 3.2, loop: true, make(k) {
-    for (let i = 0; i < 4; i++) {
-      const t = i * 0.8 + 0.02;
-      k.play(k.osc("sine", [[t, 120], [t + 0.12, 44]], t, t + 0.5), k.drive(4), k.hit(1.1, 0.45, t));
-      metal(k, i % 2 ? 233 : 196, 0.35, 0.5, t + 0.02);
-      k.play(k.noise("white", t + 0.4, t + 0.75), k.filter("bandpass", 2300, 1), k.gain([[0, 0], [t + 0.4, 0], [t + 0.5, 0.28], [t + 0.74, 0]]));
+  harvester: { len: 6.4, loop: true, make(k) {
+    // A slow engine the size of a house …
+    k.play(k.noise("brown"), k.filter("lowpass", 210), k.throb(17, 0.9, "square"), k.rough(6, 0.4), k.drive(3), k.gain(0.4));
+    const idle = k.osc("sawtooth", 34); k.wander(3, 1.6).connect(idle.frequency);
+    k.play(idle, k.filter("lowpass", 170), k.drive(2), k.gain(0.1));
+    // … the drum that eats into the sand …
+    k.play(k.noise("white"), k.filter("bandpass", 620, 0.5), k.throb(5, 0.8), k.rough(28, 0.9), k.gain(0.95));
+    crunch(k, 520, 0, 6.6, 900, 4200, 0.4);
+    // … and everything that is loose on it.
+    for (let i = 0; i < 8; i++) {
+      const t = i * 0.8 + r(0, 0.05);
+      k.play(k.noise("brown", t, t + 0.4), k.filter("lowpass", 240), k.drive(3), k.gain([[0, 0], [t, 0], [t + 0.012, 0.9], [t + 0.3, 0]]));
+      metal(k, r(190, 330), r(0.1, 0.22), r(0.2, 0.45), t + 0.02);
+      k.play(k.noise("white", t + 0.38, t + 0.75), k.filter("bandpass", r(1900, 2700), 0.7), k.gain([[0, 0], [t + 0.38, 0], [t + 0.48, 0.2], [t + 0.74, 0]]));
+      for (let j = 0; j < 3; j++) metal(k, r(700, 2100), r(0.02, 0.06), 0.06, t + r(0.1, 0.75));
     }
-    k.play(k.osc("sawtooth", 49), k.throb(7.5, 0.6), k.filter("lowpass", 260), k.drive(2), k.gain(0.4));
   } },
-  wings: { len: 2, loop: true, peak: 0.8, make(k) {
-    k.play(k.noise("white"), k.filter("bandpass", 480, 0.8), k.throb(22, 1, "triangle"), k.gain(1.3));
-    k.play(k.osc("sawtooth", 88), k.throb(22, 0.9), k.filter("lowpass", 620), k.gain(0.5));
-    k.play(k.osc("sawtooth", 351), k.filter("bandpass", 1500, 2), k.throb(11, 0.4), k.gain(0.14));
+  wings: { len: 4, loop: true, peak: 0.8, make(k) {
+    // Air that is beaten, more than an engine.
+    k.play(k.noise("white"), k.filter("bandpass", 420, 0.5), k.throb(22, 1, "triangle"), k.rough(7, 0.4), k.gain(1.8));
+    k.play(k.noise("brown"), k.filter("lowpass", 170), k.throb(22, 1), k.drive(3), k.gain(0.5));
+    k.play(k.noise("white"), k.filter("highpass", 2600), k.throb(22, 0.9, "triangle"), k.gain(0.14));
+    for (const [f, v] of [[353, 0.1], [1180, 0.025]]) { const o = k.osc("sawtooth", f); k.wander(2.5, f * 0.012).connect(o.frequency); k.play(o, k.filter("bandpass", f * 2.5, 1), k.gain(v)); }
   } },
   field: { len: 2, loop: true, peak: 0.5, make(k) {
     for (const f of [55, 110.5, 165, 221]) k.play(k.osc("sawtooth", f), k.throb(f / 27, 0.4), k.filter("lowpass", 700, 2), k.gain(0.3));
   } },
   glide: { len: 2, loop: true, peak: 0.5, make(k) {
-    k.play(k.noise("white"), k.filter("bandpass", 3100, 0.5), k.throb(9, 0.3), k.gain(0.7));
+    k.play(k.noise("white"), k.filter("bandpass", 3100, 0.4), k.rough(21, 0.7), k.gain(0.7));
     k.play(k.noise("white"), k.filter("bandpass", 700, 0.8), k.gain(0.4));
   } },
 

@@ -282,7 +282,7 @@ export function stepWorm(sim: Sim, dt: number) {
     ? clamp(input.mx, -1, 1)
     : clamp(angleDiff(w.angle, input.aim) * 3, -1, 1);
   const controlled = w.state !== "breach" && !(w.state === "ridden" && w.riders.length === 2);
-  if (controlled) w.angle += steer * WORM.turn * dt;
+  if (controlled) w.angle += steer * WORM.turn[w.stage - 1] * dt;
 
   if (w.state === "under") {
     const thumper = sim.devices.filter((d) => d.kind === "thumper" && dist(d, w) < WORM.thumperRange)

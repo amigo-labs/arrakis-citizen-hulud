@@ -77,13 +77,18 @@ export interface WormView {
 
 export type FxKind =
   | "shot" | "melee" | "flame" | "acid" | "boom" | "flash" | "breach" | "telegraph" | "emp"
-  | "thump" | "eat" | "heal" | "scan" | "shield" | "surge" | "blow";
-export interface Fx { k: FxKind; x: number; y: number; z?: number; x2?: number; y2?: number; z2?: number; r?: number }
+  | "thump" | "eat" | "heal" | "scan" | "shield" | "surge" | "blow" | "fall";
+export interface Fx { k: FxKind; x: number; y: number; z?: number; x2?: number; y2?: number; z2?: number; r?: number;
+  /** Falls only: who, and how fast they were going. */
+  id?: number; vx?: number; vy?: number;
+}
 
 export interface SelfView {
   id: number; faction: Faction; cls: ClassId; nextCls: ClassId; alive: boolean; respawn: number;
   x: number; y: number; z: number; vx: number; vy: number; vz: number;
   air: boolean; dash: boolean;
+  /** Heat in Harkonnen armour, 0 to 100. */
+  heat: number;
   /** Last input the server has applied. */
   ack: number;
   /** Id of the ornithopter being flown, or 0. */

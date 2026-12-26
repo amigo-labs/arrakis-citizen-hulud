@@ -1,7 +1,8 @@
 import {
-  CLASSES, GADGET, GEAR, GENERATOR, MATCH, ORNI, REWIND_TICKS, SHIELD, STORM, WORM, type DamageType, type Weapon,
+  BALLISTICS, CLASSES, GADGET, GEAR, GENERATOR, MATCH, NOISE, ORNI, REWIND_TICKS, SHIELD, STORM, WORM, type DamageType, type Weapon,
 } from "../shared/config.ts";
 import { angleDiff, clamp, dist, ground, isRock, traceWorld, type Vec2, type Vec3 } from "../shared/map.ts";
+import { unsteady } from "../shared/move.ts";
 import type { Value } from "../shared/text.ts";
 import { who, type Player, type Sim, type Unit } from "./state.ts";
 import { callHarvester } from "./economy.ts";
@@ -88,6 +89,8 @@ export function vacate(sim: Sim, p: Player) {
 
 export function kill(sim: Sim, p: Player, attacker: Player | null, by?: Value) {
   if (!p.alive) return;
+  // Whoever is swallowed leaves nothing behind; everybody else falls where they stood.
+  if (by !== "Shai-Hulud") sim.fx.push({ k: "fall", x: p.x, y: p.y, z: p.z, id: p.id, vx: p.vx, vy: p.vy });
   p.alive = false;
   p.hp = 0;
   p.stats.deaths++;
@@ -106,6 +109,7 @@ export function damageUnit(sim: Sim, u: Unit, amount: number, by: Player | null 
   if (u.hp > 0) return;
   if (by && by.faction === "fremen") by.stats.structures++;
   sim.fx.push({ k: "boom", x: u.x, y: u.y, z: u.z + 10, r: 70 });
+  if (sim.alt(u) < 20) sim.addVibration(u.x, u.y, (NOISE.blast * 70) / 50);
   if (u.pilot) {
     const pilot = sim.player(u.pilot);
     if (pilot) leaveOrnithopter(sim, pilot);
@@ -135,6 +139,8 @@ export function explode(
   sim: Sim, at: Vec3, radius: number, dmg: number, struct: number, owner: Player, stun = 0,
 ) {
   sim.fx.push({ k: stun > 0 ? "flash" : "boom", x: at.x, y: at.y, z: at.z, r: radius });
+  // The shock runs through the sand, and the worm feels it.
+  if (stun === 0 && sim.alt(at) < 20) sim.addVibration(at.x, at.y, (NOISE.blast * radius) / 50);
   const from = { ...at, z: at.z + 6 };
   let wormHit = false;
   for (const t of enemyTargets(sim, owner)) {
@@ -147,7 +153,13 @@ export function explode(
     }
     // Rock and walls shelter infantry from the blast.
     if (t.k === "player" && traceWorld(from, middle(t)) < 1) continue;
-    if (stun > 0 && t.k === "player") t.p.blindUntil = sim.time + stun;
+    if (t.k === "player") {
+      if (stun > 0) t.p.blindUntil = sim.time + stun;
+      else if (!t.p.riding) {
+        const away = Math.atan2(t.y - at.y, t.x - at.x), force = BALLISTICS.shove * (1 - d / radius);
+        t.p.vx += Math.cos(away) * force; t.p.vy += Math.sin(away) * force;
+      }
+    }
     hit(sim, t, dmg * (1 - (d / radius) * 0.6), { type: "blast", struct }, owner);
   }
 }
@@ -156,8 +168,10 @@ interface Hitscan { dmg: number; range: number; spread: number; type: DamageType
 
 /** Instant shot along the player's aim: stops at the first enemy, terrain or wall. */
 export function fireHitscan(sim: Sim, p: Player, w: Hitscan) {
-  const yaw = p.aim + (sim.rand() - 0.5) * 2 * w.spread;
-  const pitch = p.pitch + (sim.rand() - 0.5) * w.spread;
+  // The guns of an ornithopter sit in a mount that does not care how fast it flies.
+  const spread = w.spread * (p.mount ? 1 : unsteady(p));
+  const yaw = p.aim + (sim.rand() - 0.5) * 2 * spread;
+  const pitch = p.pitch + (sim.rand() - 0.5) * spread;
   const cx = Math.cos(yaw), cy = Math.sin(yaw), rise = Math.tan(pitch);
   const from = eye(p);
   const flat = w.range * Math.cos(pitch);
@@ -175,12 +189,15 @@ export function fireHitscan(sim: Sim, p: Player, w: Hitscan) {
     target = t;
   }
   sim.fx.push({ k: "shot", x: p.x, y: p.y, z: from.z - 3, x2: p.x + cx * reach, y2: p.y + cy * reach, z2: from.z + rise * reach });
-  if (target) hit(sim, target, w.dmg, w, p);
+  if (!target) return;
+  const weak = 1 - BALLISTICS.falloff * clamp((reach / w.range) * 2 - 1, 0, 1);
+  const top = target.k === "player" && from.z + rise * reach > target.z1 - BALLISTICS.headHeight;
+  hit(sim, target, w.dmg * weak * (top ? BALLISTICS.head : 1), w, p);
 }
 
 interface Launch { dmg: number; blast: number; struct: number; stun: number; type: DamageType; speed: number; range: number }
 
-/** Projectiles fly straight; lobbed ones follow an arc that lands where the player aims. */
+/** Rockets fly straight, darts drop a little; lobbed ones follow an arc that lands where the player aims. */
 export function launch(sim: Sim, p: Player, w: Launch, lob: boolean) {
   const from = eye(p);
   const cx = Math.cos(p.aim), cy = Math.sin(p.aim), rise = Math.tan(p.pitch);
@@ -195,7 +212,7 @@ export function launch(sim: Sim, p: Player, w: Launch, lob: boolean) {
   } else {
     const c = Math.cos(p.pitch);
     sim.shots.push({
-      ...from, vx: cx * c * w.speed, vy: cy * c * w.speed, vz: Math.sin(p.pitch) * w.speed, gravity: 0, ttl: w.range / w.speed,
+      ...from, vx: cx * c * w.speed, vy: cy * c * w.speed, vz: Math.sin(p.pitch) * w.speed, gravity: w.blast > 0 ? 0 : BALLISTICS.dartGravity, ttl: w.range / w.speed,
       dmg: w.dmg, blast: w.blast, struct: w.struct, stun: w.stun, type: w.type, owner: p.id,
     });
   }

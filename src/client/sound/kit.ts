@@ -71,6 +71,22 @@ export class Kit {
     this.osc(type, freq).connect(d).connect(g.gain);
     return g;
   }
+  /** A signal around zero that wanders at random, about `rate` times a second: nothing in nature swings evenly. */
+  wander(rate: number, depth: number, from = 0, to = this.len): AudioNode {
+    const f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    f.type = "lowpass"; f.frequency.value = rate; f.Q.value = 0.5;
+    // Filtering leaves only a sliver of the noise; this brings it back to the wanted size.
+    g.gain.value = (depth * 1.2) / Math.sqrt((rate * 2) / this.ctx.sampleRate);
+    this.noise("white", from, to).connect(f).connect(g);
+    return g;
+  }
+  /** Volume that flutters at random instead of throbbing evenly. */
+  rough(rate: number, depth: number): GainNode {
+    const g = this.ctx.createGain();
+    g.gain.value = 1 - depth / 2;
+    this.wander(rate, depth / 2).connect(g.gain);
+    return g;
+  }
   /** Connects a chain; it ends in the output unless its last part is already connected elsewhere. */
   play(...chain: AudioNode[]) { this.into(this.out, ...chain); }
   into(target: AudioNode, ...chain: AudioNode[]) {

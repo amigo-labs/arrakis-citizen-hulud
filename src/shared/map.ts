@@ -55,12 +55,23 @@ export function angleDiff(from: number, to: number): number {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from));
 }
 
-/** Dune height without rock; defined everywhere, so the client can draw desert beyond the map. */
+/** Share of a dune's length on which the wind pushes sand uphill; behind the crest it slides down at once. */
+const STOSS = 0.7;
+/** One dune from trough to trough, -1 to 1: a long windward side, a rounded crest and a steep slip face. */
+function barchan(turns: number): number {
+  const t = turns - Math.floor(turns);
+  const rise = t / STOSS, fall = (1 - t) / (1 - STOSS);
+  // The smaller of both sides, blended around the crest so that the 8 m grid can follow it.
+  const a = rise * (0.45 + 0.55 * rise), b = fall * (1.35 - 0.35 * fall), k = 0.22, h = clamp(0.5 + (b - a) / (2 * k), 0, 1);
+  return 2.3 * (b + (a - b) * h - k * h * (1 - h)) - 1;
+}
+
+/** Dune height without rock; defined everywhere, so the client can draw desert beyond the map. The wind blows to +x, +y. */
 export function dune(x: number, y: number): number {
-  const warp = 40 * Math.sin(y / 170);
-  return 16 * Math.sin((x + warp) / 55 + y / 160)
-    + 9 * Math.sin(y / 75 - x / 210)
-    + 4 * Math.sin((x + y) / 31);
+  const warp = 40 * Math.sin(y / 170) + 17 * Math.sin(y / 63 + x / 400);
+  return 16 * barchan(((x + warp) / 55 + y / 160) / (2 * Math.PI))
+    + 8 * Math.sin(y / 75 - x / 210)
+    + 2.5 * Math.sin((x + y) / 31);
 }
 
 const depthGrid = new Float32Array(GW * GH);
@@ -167,7 +178,7 @@ export const FORT = { hw: 165, hh: 120, gate: 38 };
   }
 }
 
-const nearWalls = (x: number, y: number, pad: number) =>
+export const nearWalls = (x: number, y: number, pad: number) =>
   Math.abs(x - SIETCH.x) < SIETCH_RADIUS + pad && Math.abs(y - SIETCH.y) < SIETCH_RADIUS + pad
   || Math.abs(x - FORTRESS.x) < FORT.hw + pad && Math.abs(y - FORTRESS.y) < FORT.hh + pad;
 

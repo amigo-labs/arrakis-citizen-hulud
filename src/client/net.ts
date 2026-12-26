@@ -30,7 +30,7 @@ export class Prediction {
     this.pending = this.pending.filter((i) => i.seq > you.ack).slice(-20);
     const body: Body = {
       faction: you.faction, x: you.x, y: you.y, z: you.z, vx: you.vx, vy: you.vy, vz: you.vz,
-      fuel: you.fuel, air: you.air, ski: false, dash: you.dash, rooted: you.rooted,
+      fuel: you.fuel, heat: you.heat, air: you.air, ski: false, dash: you.dash, rooted: you.rooted,
     };
     for (const i of this.pending) { this.before = { x: body.x, y: body.y, z: body.z }; moveBody(body, i, DT); }
     if (!this.pending.length) this.before = { x: body.x, y: body.y, z: body.z };
@@ -58,7 +58,7 @@ export class Prediction {
     s.you.y = lerp(this.before.y, b.y, k) + this.error.y;
     s.you.z = lerp(this.before.z, b.z, k) + this.error.z;
     s.you.air = b.air;
-    s.you.fuel = b.fuel;
+    s.you.fuel = b.fuel; s.you.heat = b.heat; s.you.vx = b.vx; s.you.vy = b.vy;
     s.players = s.players.map((p) => (p.id === s.you.id ? { ...p, x: s.you.x, y: s.you.y, z: s.you.z, air: b.air, ski: b.ski } : p));
   }
 }

@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import type { DeviceKind, UnitKind, UnitView } from "../../shared/protocol.ts";
+import { ground } from "../../shared/map.ts";
 import { contact, mesh, pivot, settle, type Kit, type Look } from "./kit.ts";
 
 const X = Math.PI / 2;
 const HULL: Look = { c: 0x5a5f66, r: 0.5, m: 0.65, panel: 7 }, PLATE: Look = { c: 0x7d828a, r: 0.45, m: 0.65, panel: 5 };
-const DARK: Look = { c: 0x26282c, r: 0.55, m: 0.6 }, STEEL: Look = { c: 0x8b9097, r: 0.35, m: 0.9 }, RUST: Look = { c: 0x80401f, r: 0.85, m: 0.35 };
+const DARK: Look = { c: 0x26282c, r: 0.55, m: 0.6 }, STEEL: Look = { c: 0x8b9097, r: 0.35, m: 0.9 }, RUST: Look = { c: 0x5f3421, r: 0.9, m: 0.25 };
 const RUBBER: Look = { c: 0x18191b, r: 0.9 }, HAZARD: Look = { c: 0xb97714, r: 0.6, m: 0.2 }, BRASS: Look = { c: 0xa57c34, r: 0.4, m: 0.9 };
 const LIGHT: Look = { c: 0xff6a08, glow: 0.9 }, WINDOW: Look = { c: 0xff6408, glow: 0.7 }, RED: Look = { c: 0xff1204, glow: 0.8 }, BLUE: Look = { c: 0x1878ff, glow: 1 };
 const GLASS: Look = { c: 0x24485a, r: 0.08, m: 0.7 }, SPICE: Look = { c: 0x9a3208, r: 1 };
@@ -147,6 +148,7 @@ function carryall(k: Kit) {
   });
 }
 
+const UP = new THREE.Vector3(0, 1, 0), up = new THREE.Vector3(), lurch = new THREE.Euler(), shiver = new THREE.Quaternion();
 export class Machine {
   readonly root = new THREE.Group();
   private head: THREE.Group | null = null;
@@ -158,6 +160,8 @@ export class Machine {
   private rings: THREE.Mesh[] = [];
   private shade: THREE.Mesh;
   private size: number;
+  private was = { x: 0, y: 0, vx: 0, vy: 0 };
+  private slope = new THREE.Quaternion();
 
   constructor(readonly kind: UnitKind) {
     const g = this.root;
@@ -216,6 +220,7 @@ export class Machine {
   update(u: UnitView, dt: number, time: number) {
     this.root.position.set(u.x, u.z, u.y);
     settle(this.shade, u.x, u.y, u.z, this.size);
+    if (u.kind === "harvester" || u.kind === "turret") this.seat(u, dt, time);
     if (this.head) this.head.rotation.y = -u.angle;
     if (this.lamp) this.lamp.visible = !u.alarm || Math.sin(time * 14) > 0;
     if (u.kind === "outpost" && u.state === "moving") this.root.position.y += Math.sin(time * 7) * 0.35;
@@ -225,6 +230,14 @@ export class Machine {
       this.root.rotation.y += turn * Math.min(1, dt * 14);
       // It banks into its turns.
       this.root.rotation.x += (Math.max(-0.5, Math.min(0.5, -turn * 2.2)) - this.root.rotation.x) * Math.min(1, dt * 5);
+      // The nose goes down to speed up and comes up to brake; hovering it rocks a little on its own wind.
+      const v = this.was, step = Math.max(dt, 0.001), vx = (u.x - v.x) / step, vy = (u.y - v.y) / step;
+      if (Math.hypot(vx, vy) < 400) { v.vx += (vx - v.vx) * Math.min(1, dt * 6); v.vy += (vy - v.vy) * Math.min(1, dt * 6); }
+      v.x = u.x; v.y = u.y;
+      const ahead = v.vx * Math.cos(u.angle) + v.vy * Math.sin(u.angle), aside = v.vy * Math.cos(u.angle) - v.vx * Math.sin(u.angle);
+      this.root.rotation.z += (-ahead * 0.0016 + Math.sin(time * 1.7) * 0.02 - this.root.rotation.z) * Math.min(1, dt * 4);
+      this.root.rotation.x += (aside * 0.0019 + Math.sin(time * 1.3 + 1) * 0.02) * Math.min(1, dt * 5);
+      this.root.position.y += Math.sin(time * 2.1) * 0.5;
       this.wings.forEach((w, i) => { w.rotation.x = Math.sin(time * 38 + (i % 2) * 1.6) * 0.42 * (i < 2 ? -1 : 1); });
     }
     if (u.kind === "generator" && this.spin) {
@@ -239,6 +252,21 @@ export class Machine {
       if (hang > 0) this.showCarryall(hang, time);
       else if (this.carryall) this.carryall.visible = false;
     }
+  }
+
+  /** Heavy machines stand on the slope they were put on, and shake while they work. */
+  private seat(u: UnitView, dt: number, time: number) {
+    const r = u.kind === "harvester" ? 24 : 7;
+    const e = ground(u.x + r, u.y), w = ground(u.x - r, u.y), s = ground(u.x, u.y + r), n = ground(u.x, u.y - r);
+    const flat = u.state === "drop" || u.state === "evac" && u.timer < 3;
+    up.set((w - e) / (2 * r), 1, (n - s) / (2 * r)).normalize();
+    this.slope.setFromUnitVectors(UP, flat ? UP : up);
+    if (u.state === "harvest") {
+      shiver.setFromEuler(lurch.set(Math.sin(time * 31) * 0.0022 + Math.sin(time * 0.9) * 0.006, 0, Math.sin(time * 27 + 1) * 0.0022 + Math.sin(time * 0.7 + 2) * 0.006));
+      this.slope.multiply(shiver);
+    }
+    this.root.quaternion.slerp(this.slope, Math.min(1, dt * 6));
+    if (!flat) this.root.position.y = Math.max(u.z, (e + w + s + n) / 4) - 0.4;
   }
 
   /** The carryall that brings the harvester and slowly descends to fetch it. */

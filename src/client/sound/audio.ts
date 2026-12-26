@@ -1,5 +1,5 @@
 import { CLASSES, type ClassId } from "../../shared/config.ts";
-import { SIETCH, isRock } from "../../shared/map.ts";
+import { SIETCH, ground, isRock } from "../../shared/map.ts";
 import type { Fx, Snapshot } from "../../shared/protocol.ts";
 import { Bank, type SoundName } from "./bank.ts";
 import { Music, moodOf } from "./music.ts";
@@ -14,6 +14,17 @@ export function shotSound(f: Fx, s: Snapshot): SoundName {
   if (s.units.some((u) => (u.kind === "turret" || u.kind === "ornithopter") && at(u, 14))) return "gatling";
   const cls = at(s.you, 5) ? s.you.cls : s.players.find((p) => at(p, 5))?.cls;
   return (cls && GUN[cls]) || "repeater";
+}
+
+/**
+ * How close a shot passes the ear, or Infinity for one that ends before it gets here, starts beside it or flies away from it.
+ * Uses only what the shot shows anyway.
+ */
+export function nearMiss(f: Fx, you: { x: number; y: number; z: number }): number {
+  const dx = f.x2! - f.x, dy = f.y2! - f.y, dz = (f.z2 ?? 0) - (f.z ?? 0), len = Math.hypot(dx, dy, dz) || 1;
+  const t = ((you.x - f.x) * dx + (you.y - f.y) * dy + (you.z + 15 - (f.z ?? 0)) * dz) / len;
+  if (t < 45 || t > len) return Infinity;
+  return Math.hypot(f.x + dx * t / len - you.x, f.y + dy * t / len - you.y, (f.z ?? 0) + dz * t / len - you.z - 15);
 }
 
 /** World units per second. Slow enough that a distant breach is seen first and heard after. */
@@ -181,7 +192,9 @@ export class Audio {
 
     // ---- What goes on and on
     const speed = Math.hypot(you.vx, you.vy);
-    this.loop("wind", you.storm ? 0.4 : inside ? 0.04 : 0.09, 0, you.storm ? 1.5 : 1);
+    // The faster you go, the more air streams past the ears.
+    const rush = isWorm || inside ? 0 : Math.min(0.14, Math.hypot(speed, you.vz) / 1600);
+    this.loop("wind", you.storm ? 0.4 : inside ? 0.04 : 0.09 + rush, 0, you.storm ? 1.5 : 1 + rush);
     const sd = s.storm ? Math.hypot(s.storm.x - you.x, s.storm.y - you.y) - s.storm.r : Infinity;
     this.loop("storm", s.storm ? 0.75 * Math.max(0, Math.min(1, 1 - sd / 500)) : 0, s.storm && sd > 0 ? this.hear(s, s.storm.x, s.storm.y, 9999).pan : 0);
     if (isWorm) this.loop("grind", w?.state === "recover" || w?.state === "breach" ? 0.15 : 0.42 + (s.wormSelf?.momentum ?? 0) * 0.3, 0, 0.85 + (s.wormSelf?.momentum ?? 0) * 0.5);
@@ -189,7 +202,7 @@ export class Audio {
     else this.loop("grind", 0);
     const flying = s.players.filter((p) => p.air && p.id !== you.id);
     if (you.air && !you.mount && you.vz > -8) this.loop("jet", 0.3, 0, 1 + you.vz / 200); else this.closest("jet", s, flying, 0.4, 260 * ear);
-    this.closest("harvester", s, s.units.filter((u) => u.kind === "harvester" && u.state === "harvest"), 0.42, 420 * ear);
+    this.closest("harvester", s, s.units.filter((u) => u.kind === "harvester" && u.state === "harvest"), 0.68, 420 * ear);
     if (you.mount) this.loop("wings", 0.4, 0, 1 + speed / 900); else this.closest("wings", s, s.units.filter((u) => u.kind === "ornithopter"), 0.7, 420 * ear);
     this.loop("field", you.shieldOn ? 0.12 : 0);
     const ski = s.players.some((p) => p.id === you.id && p.ski);
@@ -248,7 +261,7 @@ export class Audio {
       if (last.d < length) continue;
       last.d = last.d > 90 ? 0 : last.d - length; last.n++;
       const name: SoundName = rock ? (heavy ? "stepRockHeavy" : "stepRock") : heavy ? "stepSandHeavy" : "stepSand";
-      this.shot(name, me ? { vol: heavy ? 0.16 : 0.09, echo: 0.05 } : { vol: heavy ? 0.4 : 0.22, x: p.x, y: p.y, range: 130 * ear, echo: 0.05 });
+      this.shot(name, me ? { vol: heavy ? 0.18 : rock ? 0.09 : 0.14, echo: 0.05 } : { vol: heavy ? 0.42 : rock ? 0.22 : 0.34, x: p.x, y: p.y, range: 130 * ear, echo: 0.05 });
     }
     for (const id of this.steps.keys()) if (!seen.has(id)) this.steps.delete(id);
   }
@@ -268,6 +281,22 @@ export class Audio {
     g.cancelScheduledValues(t); g.setTargetAtTime(depth, t, 0.02); g.setTargetAtTime(1, t + len, 0.6);
   }
 
+  /** A shot is up to three sounds: the weapon, the bullet that passes by, and what it hits. */
+  private gunfire(f: Fx, s: Snapshot, range: number) {
+    const { you } = s, d = Math.hypot(f.x - you.x, f.y - you.y), name = shotSound(f, s);
+    // With distance the crack is lost, and only the thud and its echo arrive.
+    const far = Math.max(0, Math.min(1, (d / range - 0.3) / 0.45)), vol = name === "rifle" ? 0.58 : 0.42;
+    if (far < 1) this.shot(name, { vol: vol * Math.sqrt(1 - far), x: f.x, y: f.y, range });
+    if (far > 0) this.shot("farGun", { vol: 0.62 * Math.sqrt(far), x: f.x, y: f.y, range: range * 1.25, echo: 0.45 });
+    if (f.x2 === undefined || f.y2 === undefined || you.faction === "worm" || !you.alive) return;
+    const miss = nearMiss(f, you);
+    if (miss < 26) this.shot("whizz", { vol: 0.5 * (1 - miss / 30), rate: 0.85 + Math.random() * 0.35, echo: 0.03 });
+    const x = f.x2, y = f.y2;
+    if (Math.hypot(x - you.x, y - you.y) > 220 || Math.abs((f.z2 ?? 0) - ground(x, y)) > 4) return;
+    const rock = isRock(x, y);
+    this.shot(rock ? (Math.random() < 0.2 ? "ricochet" : "hitRock") : "hitSand", { vol: rock ? 0.4 : 0.34, x, y, range: 240, rate: 0.85 + Math.random() * 0.3, echo: 0.1 });
+  }
+
   play(fx: Fx[], s: Snapshot) {
     if (!this.ctx) return;
     const range = s.you.faction === "fremen" ? 900 : 450, heard = new Set<string>();
@@ -278,8 +307,8 @@ export class Audio {
       heard.add(key);
       const at = (name: SoundName, vol: number, more: Partial<Voice> = {}) => this.shot(name, { vol, x: f.x, y: f.y, range, ...more });
       switch (f.k) {
-        case "shot": at(shotSound(f, s), 0.42); break;
-        case "flame": at("flame", 0.4, { echo: 0.05 }); break;
+        case "shot": this.gunfire(f, s, range); break;
+        case "flame": at("flame", 0.6, { echo: 0.05 }); break;
         case "acid": at("hiss", 0.3, { echo: 0.05 }); break;
         case "melee": at("blade", 0.4); break;
         case "boom": {
@@ -294,6 +323,7 @@ export class Audio {
           if (d < 700) { this.duck(0.35, 0.9); this.tune.hit(0.85 * (1 - d / 900), 0, d / SOUND_SPEED); }
           break;
         }
+        case "fall": at("bodyFall", 0.5, { range: range * 0.6, echo: 0.08 }); break;
         case "eat": at("gulp", 0.9, { range: 600, delay: 0.3 }); break;
         case "blow": at("blow", 1, { range: 2600, echo: 0.5 }); break;
         case "surge": at("surge", 1, { range: 900, echo: 0.4 }); break;

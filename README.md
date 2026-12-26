@@ -21,7 +21,7 @@ start alone at any time. The game speaks English and German and follows the lang
 ![The five Harkonnen classes](docs/images/harkonnen.jpg)
 
 Jetpacks, shields, flamethrowers and an ornithopter gunship. Guard the harvesters
-until they have lifted 10,000 spice, or storm the Sietch and blow it up. But careful: a shield on open sand calls the
+until they have lifted 10,750 spice, or storm the Sietch and blow it up. But careful: a shield on open sand calls the
 worm.
 
 ### The Fremen: cunning
@@ -38,7 +38,7 @@ Harkonnen outposts, or climb onto Shai-Hulud with two Sandriders and steer him r
 | ![The desert as the worm feels it: rings of vibration, rock in red](docs/images/worm-senses.jpg) | ![The open mouth of the worm above the dunes](docs/images/worm-mouth.jpg) |
 
 You are blind, but you feel every step in the sand. Hunt what makes noise, burst out of the
-ground and grow with every meal. You win with 15 soldiers, 4 harvesters and 2 ornithopters in your belly, or if nobody
+ground and grow with every meal. You win with 14 soldiers, 4 harvesters and 2 ornithopters in your belly, or if nobody
 else has won when time runs out.
 
 ## What awaits you
@@ -51,8 +51,10 @@ else has won when time runs out.
 ## Your first match
 
 1. Enter a name, pick a side and press **Play now**. Short lessons explain the controls while you play.
-2. Stay on rock when the worm is near: he cannot follow you there. On sand, everything you do makes noise.
-3. When you die, pick another class with the number keys for your next respawn.
+2. Stay on rock when the worm is near: he cannot follow you there. On sand, everything you do makes noise,
+   and explosions call him too.
+3. Stand still to aim well, and aim at the head. Harkonnen armour gets hot when you sprint, so save it for when it counts.
+4. When you die, pick another class with the number keys for your next respawn.
 
 A match lasts up to 25 minutes. If your connection drops, your place is kept for a minute until you are back.
 
