@@ -25,24 +25,24 @@ export const validSize = (v: unknown): number => {
 };
 
 /**
- * Goals that depend on how many hands there are to reach or to prevent them, measured with `bun run balance 40 --size=N`.
+ * Goals that depend on how many hands there are to reach or to prevent them, measured with `bun run balance 160 --size=N`.
  * Small matches rarely see an ornithopter, so the worm does not need one there.
  */
 export interface Goals { outpostHp: number; quota: number; soldiers: number; ornithopters: number; plantTime: number }
 const goal = (outpostHp: number, quota: number, soldiers: number, ornithopters: number, plantTime: number): Goals =>
   ({ outpostHp, quota, soldiers, ornithopters, plantTime });
 const GOALS: Record<number, Goals> = {
-  5: goal(5800, 5500, 4, 0, 12),
-  6: goal(6000, 7000, 7, 0, 12),
-  7: goal(5200, 9000, 8, 1, 12),
-  8: goal(5500, 9500, 9, 1, 12),
-  9: goal(5300, 10_000, 10, 1, 11),
-  10: goal(5500, 10_500, 10, 1, 11),
-  11: goal(5800, 11_000, 12, 2, 12),
-  12: goal(11_300, 10_000, 15, 2, 8),
-  13: goal(7000, 11_000, 14, 2, 11),
-  14: goal(11_000, 11_500, 14, 2, 9),
-  15: goal(10_000, 11_000, 14, 2, 9),
+  5: goal(7200, 5500, 3, 0, 12),
+  6: goal(7400, 6750, 7, 0, 12),
+  7: goal(5800, 9000, 9, 1, 12),
+  8: goal(6300, 8500, 9, 1, 12),
+  9: goal(5100, 9250, 10, 1, 11),
+  10: goal(4800, 8000, 10, 1, 11),
+  11: goal(4600, 10_000, 12, 2, 12),
+  12: goal(11_300, 10_750, 14, 2, 8),
+  13: goal(6700, 10_750, 15, 2, 11),
+  14: goal(11_300, 10_500, 14, 2, 9),
+  15: goal(9400, 10_750, 14, 2, 9),
 };
 export const goals = (size: number): Goals => GOALS[size] ?? GOALS[SIZE.standard];
 

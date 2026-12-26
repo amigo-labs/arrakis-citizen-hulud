@@ -21,7 +21,7 @@ start alone at any time. The game speaks English and German and follows the lang
 ![The five Harkonnen classes](docs/images/harkonnen.jpg)
 
 Jetpacks, shields, flamethrowers and an ornithopter gunship. Guard the harvesters
-until they have lifted 10,000 spice, or storm the Sietch and blow it up. But careful: a shield on open sand calls the
+until they have lifted 10,750 spice, or storm the Sietch and blow it up. But careful: a shield on open sand calls the
 worm.
 
 ### The Fremen: cunning
@@ -38,7 +38,7 @@ Harkonnen outposts, or climb onto Shai-Hulud with two Sandriders and steer him r
 | ![The desert as the worm feels it: rings of vibration, rock in red](docs/images/worm-senses.jpg) | ![The open mouth of the worm above the dunes](docs/images/worm-mouth.jpg) |
 
 You are blind, but you feel every step in the sand. Hunt what makes noise, burst out of the
-ground and grow with every meal. You win with 15 soldiers, 4 harvesters and 2 ornithopters in your belly, or if nobody
+ground and grow with every meal. You win with 14 soldiers, 4 harvesters and 2 ornithopters in your belly, or if nobody
 else has won when time runs out.
 
 ## What awaits you

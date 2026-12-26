@@ -204,7 +204,7 @@ describe("win conditions", () => {
   });
   test("worm: tribute, or running out the clock", () => {
     const sim = empty();
-    Object.assign(sim.worm, { soldiers: 14, harvesters: 4, ornithopters: 2 });
+    Object.assign(sim.worm, { soldiers: sim.goals.soldiers - 1, harvesters: 4, ornithopters: 2 });
     put(byClass(sim, "trooper"), SAND.x + 35, SAND.y);
     wormAt(sim, SAND.x, SAND.y);
     hold(sim, wormPlayer(sim), { fire: true });
