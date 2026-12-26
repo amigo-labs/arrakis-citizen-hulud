@@ -3,7 +3,7 @@ import { CLASSES } from "../src/shared/config.ts";
 import { snapshotFor } from "../src/server/view.ts";
 import { Sim } from "../src/sim/state.ts";
 import { RECIPES } from "../src/client/sound/bank.ts";
-import { shotSound } from "../src/client/sound/audio.ts";
+import { nearMiss, shotSound } from "../src/client/sound/audio.ts";
 import { moodOf } from "../src/client/sound/music.ts";
 
 const setup = () => {
@@ -28,6 +28,14 @@ describe("sound", () => {
       s.you.cls = cls as never;
       expect(RECIPES[shotSound({ ...f, x: s.you.x }, s)]).toBeDefined();
     }
+  });
+  test("only a bullet that really passes close is heard at the ear", () => {
+    const you = { x: 1000, y: 1000, z: 10 }, shot = (x: number, y: number, x2: number, y2: number) => nearMiss({ k: "shot", x, y, z: 25, x2, y2, z2: 25 }, you);
+    expect(shot(800, 1010, 1200, 1010)).toBeCloseTo(10, 3);
+    // Stopped on the way, fired away from here, and the own weapon.
+    expect(shot(800, 1010, 950, 1010)).toBe(Infinity);
+    expect(shot(1100, 1010, 1300, 1010)).toBe(Infinity);
+    expect(shot(1000, 1000, 1300, 1000)).toBe(Infinity);
   });
   test("the music heats up in a fight, and calms down without one", () => {
     const { s } = setup();
