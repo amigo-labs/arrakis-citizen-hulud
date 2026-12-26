@@ -2,10 +2,15 @@ import type { Report } from "../shared/protocol.ts";
 import { known, t } from "./lang.ts";
 
 /** Which build and hardware a problem came from. Never contains the player's name. */
-const about = { gpu: "unknown", state: () => "" };
+const about = { gpu: () => "unknown", state: () => "" };
 const seen = new Set<string>();
 
+/** Errors and frame rates leave the computer only if the player has allowed it. Feedback is sent by hand. */
+let allowed = false;
+export function allowReports(on: boolean) { allowed = on; }
+
 export async function send(r: Report): Promise<string | null> {
+  if (r.kind !== "feedback" && !allowed) return null;
   try {
     const res = await fetch("/api/report", { method: "POST", body: JSON.stringify(r), keepalive: true });
     if (res.ok) return null;
@@ -16,10 +21,10 @@ export async function send(r: Report): Promise<string | null> {
 export function reportError(message: string, stack = "") {
   message = message.slice(0, 300);
   // One broken frame repeats sixty times a second.
-  if (!message || seen.has(message) || seen.size >= 5) return;
+  if (!allowed || !message || seen.has(message) || seen.size >= 5) return;
   seen.add(message);
   const build = import.meta.url.split("/").pop();
-  send({ kind: "error", message, detail: `${stack.slice(0, 1400)}\n${build} · ${about.gpu} · ${about.state()}` });
+  send({ kind: "error", message, detail: `${stack.slice(0, 1400)}\n${build} · ${gpu()} · ${about.state()}` });
 }
 
 export function watchErrors() {
@@ -28,13 +33,16 @@ export function watchErrors() {
 }
 
 export function describe(gl: WebGLRenderingContext | WebGL2RenderingContext, state: () => string) {
-  const info = gl.getExtension("WEBGL_debug_renderer_info");
-  about.gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)).slice(0, 160);
+  about.gpu = () => {
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)).slice(0, 160);
+  };
   about.state = state;
   gl.canvas.addEventListener("webglcontextlost", () => reportError("The graphics card dropped the picture (WebGL context lost)"));
 }
 
-export const gpu = () => about.gpu;
+/** Read only when it is needed for a report, and never without consent. */
+export const gpu = () => (allowed ? about.gpu() : "unknown");
 
 const QUESTIONS = [["fun", "How much fun was it?", "None", "A lot"], ["fair", "Did it feel fair?", "Not at all", "Very"]] as const;
 

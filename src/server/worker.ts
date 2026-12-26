@@ -12,6 +12,8 @@ interface Env {
   LOBBY: DurableObjectNamespace<LobbyObject>;
   /** Secret, set in the dashboard: opens /api/reports. */
   ADMIN_KEY?: string;
+  /** Secret, set in the dashboard: who runs this server, shown as imprint and in the privacy notice. */
+  IMPRINT?: string;
 }
 
 const lobby = (env: Env) => env.LOBBY.get(env.LOBBY.idFromName("lobby"));
@@ -32,7 +34,7 @@ const backend = (env: Env): Backend => {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(req.url);
-    if (pathname.startsWith("/api/")) return api(req, backend(env), sender(req.headers.get("cf-connecting-ip") ?? ""), env.ADMIN_KEY);
+    if (pathname.startsWith("/api/")) return api(req, backend(env), sender(req.headers.get("cf-connecting-ip") ?? ""), env.ADMIN_KEY, { imprint: env.IMPRINT, host: "cloudflare" });
     const m = /^\/ws\/([A-Z]+)$/.exec(pathname);
     if (!m || !CODE.test(m[1])) return json({ error: "No such room." }, 404);
     const { size, bots, spent } = await lobby(env).enter(m[1]);
@@ -125,6 +127,7 @@ export class LobbyObject extends DurableObject<Env> {
       this.dir.loadStats(await ctx.storage.get<Stats>("stats"));
       this.allowance.usage = (await ctx.storage.get<Usage>("usage")) ?? this.allowance.usage;
       this.inbox.data = (await ctx.storage.get<ReportData>("reports")) ?? this.inbox.data;
+      if (this.inbox.prune()) await ctx.storage.put("reports", this.inbox.data);
       for (const r of (await ctx.storage.get<RoomInfo[]>("rooms")) ?? []) this.dir.rooms.set(r.code, r);
     });
   }

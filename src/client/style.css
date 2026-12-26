@@ -113,6 +113,7 @@ select { font: inherit; color: inherit; background: #120b06; border: 1px solid #
 #offer p { margin: 0 0 10px; }
 #offer div { display: flex; flex-wrap: wrap; gap: 8px; }
 #trial { margin: 0; font-size: 12px; opacity: .75; }
+#operator { margin: 0; font-size: 13px; display: flex; gap: 16px; }
 #story { display: grid; justify-items: center; gap: 10px; }
 #again { font-family: system-ui, sans-serif; }
 #rate { width: min(560px, 92vw); font: 15px/1.4 system-ui, sans-serif; text-align: left; }

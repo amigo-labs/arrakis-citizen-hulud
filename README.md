@@ -124,7 +124,8 @@ limited and shared by everyone, and the menu shows how much is left. When it is 
 - **The game does not start:** turn on hardware acceleration in your browser's settings.
 - **Something else, or an idea:** press Esc and choose **Give feedback**. The game is a beta, and every note helps.
 
-The game reports errors and frame rates automatically, without your name.
+You can also help by switching on *Send errors and frame rate* in the settings. It is off unless you allow it, and your
+name is never sent along. The menu links to the privacy notice.
 
 ## License
 
