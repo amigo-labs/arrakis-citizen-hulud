@@ -38,10 +38,10 @@ const GOALS: Record<number, Goals> = {
   8: goal(6300, 8500, 9, 1, 12),
   9: goal(5100, 9250, 10, 1, 11),
   10: goal(4800, 8000, 10, 1, 11),
-  11: goal(4600, 10_000, 12, 2, 12),
+  11: goal(4900, 10_000, 12, 2, 12),
   12: goal(11_300, 10_750, 14, 2, 8),
   13: goal(6700, 10_750, 15, 2, 11),
-  14: goal(11_300, 10_500, 14, 2, 9),
+  14: goal(11_700, 10_500, 14, 2, 9),
   15: goal(9400, 10_750, 14, 2, 9),
 };
 export const goals = (size: number): Goals => GOALS[size] ?? GOALS[SIZE.standard];
