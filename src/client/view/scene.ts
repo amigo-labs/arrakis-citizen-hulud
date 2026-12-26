@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { CLASSES, ORNI, WORM, type ClassId } from "../../shared/config.ts";
-import { COLS, H, ROWS, W, clamp, ground, isRock, rockDepth, traceWorld, type Vec3 } from "../../shared/map.ts";
+import { CLASSES, GEAR, ORNI, WORM, type ClassId } from "../../shared/config.ts";
+import { COLS, H, ROWS, W, clamp, collideWalls, ground, nearWalls, isRock, rockDepth, traceWorld, type Vec3 } from "../../shared/map.ts";
 import type { Fx, PlayerView, Snapshot, WormView } from "../../shared/protocol.ts";
 import { Machine, buildDevice } from "./models.ts";
 import { Particles, buildStorm, type Spray } from "./particles.ts";
@@ -49,7 +49,14 @@ export class Scene {
   private marks: { fx: Fx; born: number; life: number }[] = [];
   private heat = new THREE.DataTexture(new Uint8Array(COLS * ROWS), COLS, ROWS, THREE.RedFormat);
   private speeds = new Map<number, { x: number; y: number; v: number; a: number }>();
+  /** The dead: where they lie, how fast they still move, and for how long. */
+  private fallen: { m: Soldier; t: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; push: number }[] = [];
+  /** Falls that the server has told, until the figure on screen has got that far. */
+  private falls = new Map<number, { fx: Fx; at: number }>();
   private shake = 0;
+  /** Weight of the camera: it trails behind sudden starts, sinks after a landing and is pushed back by shots. */
+  private body = { vx: 0, vy: 0, sink: 0, sinking: 0, punch: 0, x: 0, y: 0, z: 0, fall: 0, air: false };
+  private calm = matchMedia("(prefers-reduced-motion: reduce)");
   private distance = 40;
   private dustClock = 0;
   private look = new THREE.Vector3();
@@ -139,6 +146,8 @@ export class Scene {
   /** Forget everything from the previous match or room. */
   clear() {
     for (const s of this.soldiers.values()) { this.scene.remove(s.root); s.dispose(); }
+    for (const { m } of this.fallen) { this.scene.remove(m.root); m.dispose(); }
+    this.fallen = []; this.falls.clear();
     for (const m of this.machines.values()) this.scene.remove(m.root);
     for (const d of this.devices.values()) this.scene.remove(d);
     this.soldiers.clear(); this.machines.clear(); this.devices.clear(); this.speeds.clear();
@@ -151,6 +160,7 @@ export class Scene {
     for (const f of list) {
       const shooter = f.k === "shot" || f.k === "melee" || f.k === "flame" || f.k === "acid" ? this.attacker(f) : null;
       shooter?.attack();
+      if (shooter && s.you.alive && shooter === this.soldiers.get(s.you.id)) this.body.punch = Math.max(this.body.punch, PUNCH[s.you.cls] ?? 0.2);
       const life = FX_LIFE[f.k];
       if (life) this.marks.push({ fx: f, born: now, life });
       const z = f.z ?? ground(f.x, f.y);
@@ -164,7 +174,9 @@ export class Scene {
           this.particles.spray(a.x, a.z, a.y, { n: 2, speed: 5, life: 0.07, size: 4.2, color: 0xff9838, glow: 1, alpha: 0.9 });
           if (shooter) this.particles.spray(a.x, a.z, a.y, { n: 1, speed: 5, up: 10, life: 0.6, size: 2.5, color: 0xa89888, grow: 9, alpha: 0.25 });
           this.light({ ...f, x: a.x, y: a.z }, a.y - 12, 0xffb060, 160);
-          this.particles.spray(f.x2!, f.y2!, f.z2!, { n: 3, speed: 55, up: 45, life: 0.22, size: 1.3, color: 0xffc070, gravity: 160, glow: 1, alpha: 1 });
+          // A shot into the sky ends without a trace.
+          const [x, y] = [f.x2!, f.y2!], low = f.z2! < ground(x, y) + 45;
+          if (low || nearWalls(x, y, 20) || [...s.players, ...s.units].some((o) => Math.hypot(o.x - x, o.y - y) < 45)) this.particles.spray(x, y, f.z2!, { n: 3, speed: 55, up: 45, life: 0.22, size: 1.3, color: 0xffc070, gravity: 160, glow: 1, alpha: 1 });
           if (ground(f.x2!, f.y2!) > f.z2! - 5) this.particles.spray(f.x2!, f.y2!, f.z2!, { n: 3, speed: 14, up: 20, life: 0.4, size: 3, color: COLOR.sand, gravity: 60 });
           break;
         }
@@ -174,6 +186,7 @@ export class Scene {
           if (f.k === "flame") { this.particles.spray(f.x, f.y, z, { n: 1, speed: 26, life: 0.9, size: 7, color: COLOR.smoke, grow: 26, alpha: 0.3 }, { ...d, z: d.z + 24 }); this.light(f, z - 12, COLOR.fire, 380); }
           break;
         }
+        case "fall": this.falls.set(f.id!, { fx: f, at: now }); break;
         case "melee": spray(f, z, { n: 6, speed: 40, up: 20, life: 0.18, size: 2, color: 0xffffff }); break;
         case "shield": spray(f, z, { n: 8, speed: 45, up: 30, life: 0.25, size: 2.2, color: COLOR.spark, glow: 1 }); break;
         case "flash": spray(f, z, { n: 14, speed: 60, up: 60, life: 0.4, size: 16, color: 0xffffff, glow: 0.8 }); this.light(f, z, 0xffffff, 900); break;
@@ -254,6 +267,7 @@ export class Scene {
     const sonar = U.uSonar.value, dark = sonar > 0.5;
 
     this.people(s, now, dt, dark);
+    this.dead(dt, dark);
     this.vehicles(s, now, dt, dark);
     this.gadgets(s, now, dt);
     this.worm.update(s.worm, dt, now, worm);
@@ -305,10 +319,46 @@ export class Scene {
       coarsen(m.root, this.camera.position.distanceTo(m.root.position) > (this.level === 2 ? 190 : this.level ? 130 : 70));
       this.steps(p, now, m.planted, old.a);
       m.root.visible = !dark;
+      // Running feet throw up sand.
+      if (m.planted && old.v > 60 && this.level === 2 && !dark && !p.camo && !isRock(p.x, p.y)) this.particles.spray(p.x, p.y, p.z + 0.5, { n: 2, speed: 9, up: 13, life: 0.8, size: 2.6, color: COLOR.sand, grow: 6, spread: 2, alpha: 0.32, gravity: 12 });
       if (p.ski && old.v > 40 && Math.random() < dt * 40) this.particles.spray(p.x, p.y, p.z, { n: 2, speed: 14, up: 22, life: 0.8, size: 5, color: COLOR.sand, gravity: 30, grow: 8, alpha: 0.6 });
       if (p.air && p.faction === "harkonnen" && Math.random() < dt * 30) this.particles.spray(p.x, p.y, p.z + 3, { n: 1, speed: 6, up: -20, life: 0.5, size: 4, color: 0xc8b8a8, grow: 8, alpha: 0.35 });
     }
-    for (const [id, m] of this.soldiers) if (!seen.has(id)) { this.scene.remove(m.root); m.dispose(); this.soldiers.delete(id); this.speeds.delete(id); }
+    for (const [id, m] of this.soldiers) if (!seen.has(id)) {
+      const fall = this.falls.get(id);
+      this.soldiers.delete(id); this.speeds.delete(id);
+      if (!fall || now - fall.at > 1.5) { this.scene.remove(m.root); m.dispose(); continue; }
+      const { vx = 0, vy = 0 } = fall.fx, { x, y: z, z: y } = m.root.position;
+      this.fallen.push({ m, t: 0, x, y, z, vx, vy, vz: 0, push: vx * Math.cos(m.facing) + vy * Math.sin(m.facing) });
+    }
+    for (const [id, f] of this.falls) if (now - f.at > 1.5) this.falls.delete(id);
+  }
+
+  /** The fallen go down, lie still, and after a while the sand takes them. */
+  private dead(dt: number, dark: boolean) {
+    const rest = this.level ? 14 : 5;
+    while (this.fallen.length > (this.level ? 14 : 5)) { const { m } = this.fallen.shift()!; this.scene.remove(m.root); m.dispose(); }
+    this.fallen = this.fallen.filter((d) => {
+      const before = d.t, floor = ground(d.x, d.y) + (this.level ? relief(d.x, d.y) : 0);
+      d.t += dt;
+      d.m.root.visible = !dark;
+      if (d.t > rest + 8) { this.scene.remove(d.m.root); d.m.dispose(); return false; }
+      if (d.t > rest) { d.m.root.position.y -= dt * 0.45; return true; }
+      if (d.t > 2.5 && d.z <= floor) return true;
+      const flying = d.z > floor + 0.5, drag = Math.exp(-(flying ? 0.6 : 5) * dt);
+      d.vz -= 130 * dt;
+      d.z = Math.max(floor, d.z + d.vz * dt);
+      if (d.z === floor) d.vz = 0;
+      d.vx *= drag; d.vy *= drag;
+      const at = { x: d.x + d.vx * dt, y: d.y + d.vy * dt, z: d.z };
+      collideWalls(at, GEAR.radius);
+      d.x = at.x; d.y = at.y;
+      d.m.collapse(d.t, dt, d.x, d.y, d.z, d.push);
+      if (before < 0.76 && d.t >= 0.76 && !dark && !isRock(d.x, d.y)) {
+        this.particles.spray(d.m.root.position.x, d.m.root.position.z, d.z + 1, { n: 14, speed: 22, up: 13, life: 1.3, size: 4.5, color: COLOR.sand, grow: 8, spread: 9, alpha: 0.4 });
+      }
+      return true;
+    });
   }
 
   /** A foot that touches down leaves its print; hidden figures leave none. */
@@ -329,6 +379,18 @@ export class Scene {
       m.root.visible = !dark || u.kind === "outpost" || u.kind === "generator";
       if (u.kind === "harvester" && u.state === "harvest" && Math.random() < dt * 12) {
         this.particles.spray(u.x + 30, u.y, u.z + 4, { n: 3, speed: 18, up: 40, life: 1.5, size: 8, color: COLOR.spice, gravity: 25, grow: 9, alpha: 0.6, spread: 14 });
+      }
+      if (u.kind === "harvester" && u.state === "harvest" && !dark && Math.random() < dt * 7) {
+        // Exhaust from the two stacks.
+        this.particles.spray(u.x - 26, u.y + (Math.random() < 0.5 ? 6.5 : -6.5), u.z + 50, { n: 1, speed: 3, up: 26, life: 4.5, size: 6, color: 0x4a4038, grow: 9, alpha: 0.32, bloom: 7 });
+      }
+      if (u.kind === "ornithopter" && !dark) {
+        const g = ground(u.x, u.y), low = 1 - (u.z - g) / 75;
+        // The beating wings blow the sand away below.
+        if (low > 0 && !isRock(u.x, u.y) && Math.random() < dt * 34 * low) {
+          const a = Math.random() * Math.PI * 2, c = Math.cos(a), b = Math.sin(a);
+          this.particles.spray(u.x + c * 16, u.y + b * 16, g + 2, { n: 2, speed: 14, up: 7, life: 1.5, size: 7, color: COLOR.sand, grow: 17, alpha: 0.4 * low }, { x: c * 95, y: b * 95, z: 0 });
+        }
       }
       if (u.state === "moving" && Math.random() < dt * 10) this.particles.spray(u.x, u.y, u.z, { n: 3, speed: 20, up: 14, life: 1.6, size: 10, color: COLOR.sand, grow: 12, alpha: 0.45, spread: 30 });
       if (u.hp < u.maxHp * 0.4 && Math.random() < dt * 9) this.particles.spray(u.x, u.y, u.z + 24, { n: 1, speed: 6, up: 32, life: 2.4, size: 9, color: 0x1c1512, grow: 12, alpha: 0.6, spread: 8 });
@@ -503,6 +565,26 @@ export class Scene {
     if (Math.random() < dt * 14) this.particles.spray(this.look.x, this.look.z, this.look.y - 6, { n: 1, speed: 5, life: 2.2, size: 5, color: COLOR.sand, spread: 170, alpha: 0.35, grow: 4 }, { x: 60, y: 28, z: 3 });
   }
 
+  /** Moves the point the camera looks at the way a heavy camera on a shoulder would move. */
+  private weigh(s: Snapshot, dt: number, focus: THREE.Vector3) {
+    const me = s.you, b = this.body, dx = me.x - b.x, dy = me.y - b.y, dz = me.z - b.z, step = Math.max(dt, 0.001);
+    b.x = me.x; b.y = me.y; b.z = me.z;
+    b.punch *= Math.exp(-13 * dt);
+    if (b.air && !me.air) b.sinking -= Math.min(75, Math.max(0, b.fall - 12)) * 0.42;
+    b.air = me.air; b.fall = me.air ? Math.max(0, -dz / step) : 0;
+    if (me.faction === "worm" || !me.alive || me.riding || me.mount || this.calm.matches || Math.hypot(dx, dy) > 40) {
+      b.vx = b.vy = b.sink = b.sinking = b.punch = 0;
+      return;
+    }
+    const vx = dx / step, vy = dy / step, k = 1 - Math.exp(-4.5 * dt), t = Math.min(dt, 0.04);
+    b.vx += (vx - b.vx) * k; b.vy += (vy - b.vy) * k;
+    // Only changes of speed show; in a steady run the camera has caught up.
+    focus.x -= clamp((vx - b.vx) * 0.028, -3.5, 3.5); focus.z -= clamp((vy - b.vy) * 0.028, -3.5, 3.5);
+    b.sinking += (-b.sink * 190 - b.sinking * 19) * t;
+    b.sink += b.sinking * t;
+    focus.y += b.sink;
+  }
+
   private placeCamera(s: Snapshot, view: View, dt: number) {
     const me = s.you, cam = this.camera, cy = Math.cos(view.yaw), sy = Math.sin(view.yaw);
     let want: number, side = 0, pitch = view.pitch;
@@ -524,21 +606,23 @@ export class Scene {
     // Vertical smoothing hides steps on slopes without making the aim feel loose.
     if (this.started && Math.hypot(this.look.x - focus.x, this.look.z - focus.z) < 150) focus.y = this.look.y + (focus.y - this.look.y) * (1 - Math.exp(-22 * dt));
     this.look.copy(focus);
+    this.weigh(s, dt, focus);
     const pivot: Vec3 = { x: focus.x - sy * side, y: focus.z + cy * side, z: focus.y };
-    const back = this.distance, cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const back = this.distance + this.body.punch * 1.3, cp = Math.cos(pitch), sp = Math.sin(pitch);
     const to: Vec3 = { x: pivot.x - cy * cp * back, y: pivot.y - sy * cp * back, z: pivot.z - sp * back };
     const free = me.faction === "worm" ? 1 : traceWorld(pivot, to);
     const d = free < 1 ? Math.max(0.12, free - 0.1) : 1;
     cam.position.set(pivot.x + (to.x - pivot.x) * d, pivot.z + (to.z - pivot.z) * d, pivot.y + (to.y - pivot.y) * d);
     cam.position.y = Math.max(cam.position.y, ground(clamp(cam.position.x, 0, W), clamp(cam.position.z, 0, H)) + 3);
     this.shake *= Math.exp(-4.5 * dt);
-    if (this.shake > 0.05 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (this.shake > 0.05 && !this.calm.matches) {
       cam.position.x += (Math.random() - 0.5) * this.shake * 0.5;
       cam.position.y += (Math.random() - 0.5) * this.shake * 0.5;
       cam.position.z += (Math.random() - 0.5) * this.shake * 0.5;
     }
     cam.up.set(0, 1, 0);
-    cam.lookAt(cam.position.x + cy * cp, cam.position.y + sp, cam.position.z + sy * cp);
+    const up = this.body.punch * 0.007;
+    cam.lookAt(cam.position.x + cy * cp, cam.position.y + sp + up, cam.position.z + sy * cp);
     cam.updateMatrixWorld();
   }
 
@@ -651,6 +735,8 @@ export class Scene {
   }
 }
 
+/** How hard the own weapon kicks the camera. */
+const PUNCH: Partial<Record<ClassId, number>> = { trooper: 0.35, engineer: 1.7, recon: 1.9, commander: 0.3, incinerator: 0.08, sandrider: 1.6, sandwalker: 1, sayyadina: 0.05, fedaykin: 0 };
 /** Where the menu figure stands: a crest with a wide view towards the Sietch. */
 const STAGE = { x: 1660, y: 1100 };
 

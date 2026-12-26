@@ -509,6 +509,8 @@ function arms(k: Kit, hark: boolean, cls: ClassId, main: Look, trim: Look) {
   if (cls === "fedaykin") { k.on(() => [5, 1]).limb(GUN, [left[0] - 0.3, left[1] + 0.35, left[2]], [left[0] + 1.3, left[1] + 0.45, left[2]], 0.15, 0.11); k.limb(WOOD, [left[0], left[1] + 0.3, left[2]], [left[0] - 0.15, left[1] - 0.5, left[2]], 0.18); }
 }
 
+/** How far a shot throws the weapon up, in radians. */
+const RECOIL: Partial<Record<ClassId, number>> = { trooper: 0.07, engineer: 0.3, recon: 0.24, commander: 0.06, incinerator: 0.02, sandrider: 0.34, sandwalker: 0.16, sayyadina: 0.02, trapper: 0.14, saboteur: 0.16, fedaykin: -0.5 };
 const BARREL: Partial<Record<ClassId, number>> = { trooper: 7.6, engineer: 6.6, recon: 11, incinerator: 7.6, commander: 4.2, sandrider: 4.2, sandwalker: 10, sayyadina: 6.2 };
 
 /** Every class once, so that their models can be made before they are needed. */
@@ -550,8 +552,15 @@ export class Soldier {
   private lean = 0;
   /** 1 right after an attack, fading to 0. */
   private kick = 0;
+  /** Weight of the body: how hard it speeds up or brakes, a landing that still pushes the knees down, a hit that jerks the shoulders. */
+  private surge = 0;
+  private pace = 0;
+  private squat = 0;
+  private flinch = 0;
+  private hp = 0;
   /** Smoothed facing. */
   private yaw = 0;
+  get facing() { return this.yaw; }
 
   constructor(readonly cls: ClassId, private readonly faction: Faction) {
     const hark = faction === "harkonnen", tint = TRIM[cls] ?? 0x777777;
@@ -639,10 +648,53 @@ export class Soldier {
     if (p.camo !== this.faded) this.fade(p.camo);
   }
 
+  /**
+   * Called instead of `update` once the owner has died, `t` seconds after it: the knees give way, the body tips over and
+   * comes to rest on the slope. `push` is the speed along the view; whoever was hit from the front falls on the back.
+   */
+  collapse(t: number, dt: number, x: number, y: number, z: number, push: number) {
+    if (this.faded) this.fade(false);
+    this.shield.visible = this.shade.visible = false;
+    for (const j of this.jets) j.visible = false;
+    const back = push < -20 ? 1 : -1, near = Math.min(1, dt * 13), side = this.root.id % 2 ? 1 : -1;
+    const buckle = ramp(0, 0.38, t), tip = Math.min(1, Math.max(0, (t - 0.16) / 0.62)) ** 2.1, rest = Math.max(0, 1 - Math.abs(t - 0.88) / 0.1);
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), rise = (ground(x + c * 8, y + s * 8) - ground(x - c * 8, y - s * 8)) / 16;
+    // Knees that give way let the body sink before it falls, so it ends up around the spot and not a body's length away.
+    this.root.position.set(x + c * back * 5 * tip, z, y + s * back * 5 * tip);
+    this.body.rotation.z = back * (Math.PI / 2 * tip - rest * 0.05) + Math.atan(rise) * tip;
+    const low = 3.4 * buckle * (1 - tip);
+    this.body.position.y = -low + 1.75 * tip;
+    this.hips.position.x = this.torso.position.x = -0.8 * buckle * (1 - tip);
+    this.legs.forEach(({ hip, knee, ankle, toes }, i) => {
+      const lame = i === (side > 0 ? 1 : 0), j = bend({ x: 0, y: 0, out: 0, pitch: 0, toe: 0 }, HIP - low - tip * (lame ? 1.9 : 0.25));
+      hip.rotation.z += (j.hip * (lame && back > 0 ? 1.4 : 0.8) - hip.rotation.z) * near;
+      knee.rotation.z += (j.knee - knee.rotation.z) * near;
+      ankle.rotation.z += (j.ankle * (1 - tip) - 0.75 * tip - ankle.rotation.z) * near;
+      toes.rotation.z += (0 - toes.rotation.z) * near;
+      hip.rotation.x += ((i ? 1 : -1) * -(0.05 + 0.2 * tip) - hip.rotation.x) * near;
+      hip.rotation.y += ((i ? -1 : 1) * 0.5 * tip - hip.rotation.y) * near;
+    });
+    const curl = -0.42 * buckle * (1 - tip);
+    for (const [b, x0, y0, z0] of [[this.torso, 0.1 * side * tip, 0.12 * side * tip, curl], [this.chest, 0, 0.18 * side * tip, curl], [this.head, 0.12 * side, 1.0 * side * tip, -0.5 * buckle * (1 - tip) + back * 0.1 * tip]] as const) {
+      b.rotation.x += (x0 - b.rotation.x) * near; b.rotation.y += (y0 - b.rotation.y) * near; b.rotation.z += (z0 - b.rotation.z) * near;
+    }
+    // The weapon comes down across the belly, or lies ahead of someone who has fallen on the face.
+    const arm = back > 0 ? -1.05 * buckle : -0.9 * buckle * (1 - tip) + 1.3 * tip;
+    this.arms.rotation.z += (arm - this.arms.rotation.z) * near;
+    this.arms.rotation.y += (side * 0.35 * tip - this.arms.rotation.y) * near;
+    this.arms.position.x += (0 - this.arms.position.x) * near;
+    this.grasp();
+    for (const [i, k] of this.cloak.entries()) { k.angle *= 1 - near * 0.6; k.bone.rotation.z += ((i ? 0 : 0.05) - k.bone.rotation.z) * near * 0.6; }
+  }
+
   private move(p: PlayerView, dt: number, time: number, speed: number, moveAngle: number) {
     const hark = this.faction === "harkonnen", near = (rate: number) => Math.min(1, dt * rate);
     const pose = p.riding ? "ride" : p.ski ? "ski" : p.air ? "air" : "walk";
-    if (pose !== this.pose) { this.pose = pose; this.flow = 0; }
+    if (pose !== this.pose) { if (this.pose === "air") this.squat = 1; this.pose = pose; this.flow = 0; }
+    this.squat *= Math.exp(-5.5 * dt);
+    if (p.hp < this.hp - 2) this.flinch = this.flinch > 0 ? -1 : 1;
+    this.hp = p.hp;
+    this.flinch *= Math.exp(-9 * dt);
     this.flow = Math.min(1, this.flow + dt * 3.5);
     this.stride += ((pose === "walk" ? Math.min(1, speed / 45) : 0) - this.stride) * near(12);
     const stride = this.stride;
@@ -654,6 +706,11 @@ export class Soldier {
     if (way < 0) rel -= Math.sign(rel) * Math.PI;
     this.turn += (Math.max(-1.25, Math.min(1.25, rel)) * stride - this.turn) * near(10);
     this.hips.rotation.y = -this.turn;
+
+    // Whoever starts to run leans into it, whoever stops leans back.
+    const push = dt > 0 ? Math.max(-400, Math.min(400, ((speed - this.pace) / dt) * way)) : 0;
+    this.pace = speed;
+    this.surge += (push * Math.cos(rel) * 0.0011 - this.surge) * near(7);
 
     const g: Gait = hark ? run(speed) : sneak(speed, this.sand);
     this.beat += dt * g.rate * way * Math.min(1, speed / 25);
@@ -670,6 +727,7 @@ export class Soldier {
     if (pose === "ski") { drop = 2.5 + Math.sin(time * 3.1) * 0.12; lean = 0.55; }
     if (pose === "ride") { drop = 2 + Math.sin(time * 4.3) * 0.2; lean = 0.3; }
     if (pose === "air") { drop = 0; lean = hark ? 0.24 : 0.1; }
+    if (pose === "walk") { drop += this.squat * 2.4; lean += this.surge + this.squat * 0.22; }
     const settling = this.flow < 1 ? Math.min(1, dt * 9 + this.flow * this.flow) : 1;
     this.lean += (-lean - this.lean) * near(9);
     const low = -this.body.position.y + (drop - -this.body.position.y) * settling;
@@ -710,14 +768,15 @@ export class Soldier {
     });
 
     // The back bends: one half in the loins, one half below the shoulders.
-    this.torso.rotation.z = this.lean * 0.5;
-    this.chest.rotation.z = this.lean * 0.5;
+    const jolt = this.kick * (RECOIL[this.cls] ?? 0.09);
+    this.torso.rotation.z = this.lean * 0.5 + Math.max(0, jolt) * 0.12;
+    this.chest.rotation.z = this.lean * 0.5 + Math.max(0, jolt) * 0.3;
     // Shoulders turn against the hips; Fremen sway with their sliding steps.
     const twist = hark ? 0.15 : 0.1 + 0.12 * this.sand;
     const yaw = -wave * twist * stride - this.turn * 0.2, roll = Math.cos(step * Math.PI * 2) * stride * (hark ? 0.05 : 0.04 + 0.07 * this.sand);
     this.torso.rotation.y = yaw * 0.4 - this.turn * 0.25;
-    this.chest.rotation.y = yaw * 0.6 + this.turn * 0.25;
-    this.torso.rotation.x = roll;
+    this.chest.rotation.y = yaw * 0.6 + this.turn * 0.25 + this.flinch * 0.3;
+    this.torso.rotation.x = roll + this.flinch * 0.1;
     this.chest.rotation.x = -roll * 0.4;
     this.torso.scale.y = 1 + breath * 0.006;
     // The head stays level and looks around while its owner waits.
@@ -728,9 +787,9 @@ export class Soldier {
     this.kick *= Math.exp(-11 * dt);
     this.ready = Math.max(0, this.ready - dt);
     const stab = this.cls === "fedaykin", carry = (1 - Math.min(1, this.ready * 1.6)) * stride;
-    this.arms.rotation.z = p.pitch * (1 - carry * 0.6) - this.lean + (stab ? -0.5 : 0.09) * this.kick + breath * 0.012 - carry * (hark ? 0.3 : 0.38) + hop * 0.05 * stride;
+    this.arms.rotation.z = p.pitch * (1 - carry * 0.6) - this.lean + jolt + breath * 0.012 - carry * (hark ? 0.3 : 0.38) + hop * 0.05 * stride;
     this.arms.rotation.y = -yaw * (1 - carry * 0.7) + carry * (hark ? 0.42 : 0.3);
-    this.arms.position.x = (stab ? 2.2 : -0.75) * this.kick;
+    this.arms.position.x = (stab ? 2.2 : -0.45 - Math.max(0, jolt) * 2.6) * this.kick;
     this.arms.position.y = SHOULDER - CHEST + Math.sin((step - g.duty / 2) * Math.PI * 4 - 2.2) * (hark ? 0.16 : 0.07) * stride;
     const ahead = Math.cos(moveAngle - p.aim);
     this.grasp();
