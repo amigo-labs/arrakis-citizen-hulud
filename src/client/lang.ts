@@ -1,19 +1,9 @@
 import { de } from "../shared/lang/de.ts";
+import { LANGUAGES, choose, type Lang } from "../shared/lang/choose.ts";
 import { fill, type Key, type Text, type Value } from "../shared/text.ts";
 
-/** English is the wording in the code itself. A new language: a file next to de.ts, and a line in both tables. */
-export const LANGUAGES = { en: "English", de: "Deutsch" } as const;
-export type Lang = keyof typeof LANGUAGES;
+export { LANGUAGES, choose, type Lang };
 const WORDS: Record<Lang, Record<Key, string> | null> = { en: null, de };
-
-/** The player's choice, else the first language of the browser or system that we have, else English. */
-export function choose(chosen: string | null, wanted: readonly string[]): Lang {
-  for (const w of [chosen ?? "", ...wanted]) {
-    const code = w.toLowerCase().split("-")[0];
-    if (Object.hasOwn(LANGUAGES, code)) return code as Lang;
-  }
-  return "en";
-}
 
 let lang: Lang = "en";
 export function setLanguage(l: Lang) { lang = l; }

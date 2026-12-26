@@ -7,7 +7,7 @@ import { Coach } from "./coach.ts";
 import { addFeed, showBoard, showChronicle, showStats, updateHud } from "./hud.ts";
 import { LANGUAGES, choose, known, read, setLanguage, t, translatePage } from "./lang.ts";
 import { Connection, Prediction, Timeline } from "./net.ts";
-import { Feedback, describe, gpu, reportError, send, watchErrors } from "./report.ts";
+import { Feedback, allowReports, describe, gpu, reportError, send, watchErrors } from "./report.ts";
 import { Overlay } from "./view/overlay.ts";
 import { Scene, type View } from "./view/scene.ts";
 
@@ -19,9 +19,11 @@ const store = {
   set(key: string, value: string) { try { localStorage.setItem(`arrakis-${key}`, value); } catch { /* private mode */ } },
 };
 
+allowReports(store.get("reports", "0") === "1");
 watchErrors();
 setLanguage(choose(store.get("lang", ""), navigator.languages));
 translatePage();
+for (const a of document.querySelectorAll<HTMLAnchorElement>("#operator a")) a.search = `lang=${document.documentElement.lang}`;
 
 function startScene(): Scene {
   try { return new Scene(canvas); } catch (e) {
@@ -142,7 +144,7 @@ function toMenu(status = t("Empty places are played by bots.")) {
 }
 
 function loadStats() {
-  fetch("/api/stats").then((r) => r.json()).then((s) => showStats(s as Stats)).catch(() => { /* the menu works without */ });
+  fetch("/api/stats").then((r) => r.json()).then((s: Stats) => { showStats(s); $("imprint").hidden = !s.imprint; }).catch(() => { /* the menu works without */ });
 }
 
 type Offer = Extract<QuickAnswer, { offer: unknown }>["offer"];
@@ -329,6 +331,9 @@ $("quality").onchange = (e) => {
   store.set("quality", quality);
   scene.setLevel(quality === "auto" ? 2 : Number(quality));
 };
+const reports = $<HTMLInputElement>("reports");
+reports.checked = store.get("reports", "0") === "1";
+reports.onchange = () => { store.set("reports", reports.checked ? "1" : "0"); allowReports(reports.checked); };
 const languages = $<HTMLSelectElement>("lang");
 for (const [code, name] of Object.entries(LANGUAGES)) languages.add(new Option(name, code));
 languages.value = store.get("lang", "");

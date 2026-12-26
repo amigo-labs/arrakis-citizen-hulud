@@ -1,7 +1,9 @@
 import { ROSTER, validSize, type Faction } from "../shared/config.ts";
 import type { QuickAnswer, Report, Stats } from "../shared/protocol.ts";
 import type { Key } from "../shared/text.ts";
+import { choose } from "../shared/lang/choose.ts";
 import { CODE } from "./directory.ts";
+import { hasImprint, legalPage, type Operator } from "./legal.ts";
 import { parseReport, reportPage, type ReportData } from "./reports.ts";
 
 type Soon<T> = T | Promise<T>;
@@ -45,9 +47,15 @@ const REFUSED = {
 const answer = (a: QuickAnswer) => ("refused" in a ? json({ error: REFUSED[a.refused][1] }, REFUSED[a.refused][0]) : json(a));
 
 /** Everything under /api/, the same for both hosts. `by` identifies the caller, or is empty for "do not limit". */
-export async function api(req: Request, host: Backend, by: string, adminKey?: string): Promise<Response> {
+export async function api(req: Request, host: Backend, by: string, adminKey?: string, operator: Operator = { host: "own" }): Promise<Response> {
   const { pathname, searchParams } = new URL(req.url);
-  if (pathname === "/api/stats") return json(await host.stats());
+  if (pathname === "/api/stats") return json({ ...(await host.stats()), imprint: hasImprint(operator) } satisfies Stats);
+  if (pathname === "/api/privacy" || (pathname === "/api/imprint" && hasImprint(operator))) {
+    const wanted = (req.headers.get("accept-language") ?? "").split(",").map((l) => l.split(";")[0].trim());
+    return new Response(legalPage(pathname === "/api/imprint" ? "imprint" : "privacy", choose(searchParams.get("lang"), wanted), operator), {
+      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", vary: "accept-language", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" },
+    });
+  }
   if (pathname === "/api/quick" || pathname === "/api/rooms" || pathname === "/api/report") {
     if (req.method !== "POST") return json({ error: "Use POST." }, 405);
     if (pathname === "/api/rooms") return answer(await host.create(by, validSize(searchParams.get("size")), searchParams.get("bots") !== "0"));

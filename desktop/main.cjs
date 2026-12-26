@@ -58,7 +58,7 @@ function open() {
     if (new URL(url).origin !== server) e.preventDefault();
   });
   web.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https://")) shell.openExternal(url);
+    if (url.startsWith("https://") || new URL(url).origin === server) shell.openExternal(url);
     return { action: "deny" };
   });
   play();

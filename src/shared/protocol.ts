@@ -157,9 +157,11 @@ export interface Stats {
   versus: { matches: number; wins: Record<Faction, number> };
   /** Only on the free test server: share of today's playing time that is left, 0 to 1. */
   left?: number;
+  /** Has the operator entered an imprint? */
+  imprint?: boolean;
 }
 
-/** Sent by the browser to /api/report, without a name. */
+/** Sent by the browser to /api/report, without a name; errors and frame rates only with the player's consent. */
 export type Report =
   | { kind: "feedback"; fun: number; fair: number; text: string; faction: string; result: string }
   | { kind: "error"; message: string; detail: string }

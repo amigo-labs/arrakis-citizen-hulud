@@ -24,5 +24,6 @@
     }
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomObject", "LobbyObject"] }],
-  "observability": { "enabled": true }
+  // Only our own messages: a log line per request would keep the IP addresses of the players.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
 }

@@ -54,6 +54,7 @@ function roomFor(code: string, size?: number, bots?: boolean) {
 }
 
 setInterval(() => {
+  if (reports.prune()) saveReports();
   for (const [code, { room }] of rooms) {
     room.upkeep();
     if (!room.inUse && !directory.has(code)) rooms.delete(code);
@@ -109,7 +110,7 @@ const server = Bun.serve<{ code: string; client?: Client }>({
     "/health": () => new Response("ok"),
   },
   fetch(req, server) {
-    if (new URL(req.url).pathname.startsWith("/api/")) return api(req, host, caller(req, server), process.env.ADMIN_KEY);
+    if (new URL(req.url).pathname.startsWith("/api/")) return api(req, host, caller(req, server), process.env.ADMIN_KEY, { imprint: process.env.IMPRINT, host: "own" });
     const code = /^\/ws\/([A-Z]+)$/.exec(new URL(req.url).pathname)?.[1];
     if (code && CODE.test(code) && directory.has(code) && server.upgrade(req, { data: { code } })) return;
     return new Response("Not found", { status: 404 });
