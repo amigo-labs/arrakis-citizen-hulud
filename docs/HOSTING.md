@@ -23,6 +23,7 @@ Players open `http://<address of the server>:3000` in the browser, or press F10 
 | `MAX_ROOMS` | `20` | rooms at the same time |
 | `DATA_DIR` | `data` | finished matches and beta reports without names, and running matches while the server restarts |
 | `ADMIN_KEY` | | opens the beta reports, see below |
+| `IMPRINT` | | who runs the server, see below |
 | `TRUST_PROXY` | | `1` behind a reverse proxy that sets `X-Forwarded-For`; needed for limits per person |
 
 ## Changed versions
@@ -47,7 +48,17 @@ Workers there use them too, and the count does not see those. The Docker server 
 
 ## Beta reports
 
-Players can rate a match in the pause panel and at its end. The browser also reports errors and one frame rate per
-visit with the graphics card, without names. Everything is listed at `/api/reports`, which asks for a user name
+Players can rate a match in the pause panel and at its end. Those who allow it in the
+settings also send errors and one frame rate per visit with the graphics card. Nothing contains names, and feedback and
+errors are deleted after 180 days. Everything is listed at `/api/reports`, which asks for a user name
 (anything) and the admin key as password. Without a key the page stays closed. On Cloudflare, set the key as a
 **secret** named `ADMIN_KEY` in the Worker's settings, or run `bunx wrangler secret put ADMIN_KEY`.
+
+## Imprint and privacy notice
+
+The menu links to a privacy notice (`/api/privacy`) that describes what the game itself does (`src/server/legal.ts`). If you
+change what the game stores or sends, change that text too. Set `IMPRINT` to the contact that should be shown there; with
+it the menu also links to an imprint (`/api/imprint`). `|` starts a new line, and mail addresses become links:
+`IMPRINT="Jane Doe | 1 Example Street, 12345 Sampletown | jane@example.org"`. On Cloudflare, set it as a **secret** in the
+Worker's settings, or run `bunx wrangler secret put IMPRINT`; plain variables from the dashboard are lost with the next
+deployment. What an imprint has to contain depends on your country, and so does whether you need one.

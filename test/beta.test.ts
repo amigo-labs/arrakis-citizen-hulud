@@ -183,3 +183,47 @@ describe("reports", () => {
     expect(await ok.text()).toContain("boom");
   });
 });
+
+describe("legal pages", () => {
+  const d = new Directory(), host = { stats: () => d.stats } as unknown as Backend;
+  const get = (path: string, imprint?: string, language = "de-DE,de;q=0.9") =>
+    api(new Request(`http://h/api/${path}`, { headers: { "accept-language": language } }), host, "", undefined, { imprint, host: "cloudflare" });
+  test("the imprint shows what the operator entered, and is missing without it", async () => {
+    expect((await get("imprint")).status).toBe(404);
+    expect((await get("imprint", " | ")).status).toBe(404);
+    expect((await (await get("stats")).json()).imprint).toBe(false);
+    expect((await (await get("stats", "a@b.example")).json()).imprint).toBe(true);
+    const page = await (await get("imprint", "<b>Me</b> | me@example.org")).text();
+    expect(page).toContain("&#60;b&#62;Me&#60;/b&#62;<br>");
+    expect(page).toContain('<a href="mailto:me@example.org">me@example.org</a>');
+  });
+  test("the privacy notice speaks the visitor's language and names the contact", async () => {
+    expect(await (await get("privacy", "me@example.org")).text()).toContain("mailto:me@example.org");
+    expect(await (await get("privacy")).text()).toContain("Wer verantwortlich ist");
+    expect(await (await get("privacy?lang=en")).text()).toContain("Who is responsible");
+    expect(await (await get("privacy", undefined, "fr")).text()).toContain("Who is responsible");
+  });
+  test("reports are deleted after the promised time", () => {
+    let now = Date.parse("2026-01-01T00:00:00Z");
+    const r = new Reports(() => now);
+    r.add({ kind: "feedback", fun: 1, fair: 1, text: "old", faction: "", result: "" }, "");
+    r.add({ kind: "error", message: "old", detail: "" }, "");
+    now += 179 * 86_400_000;
+    expect(r.prune()).toBe(false);
+    now += 2 * 86_400_000;
+    expect(r.prune()).toBe(true);
+    expect([r.data.feedback, r.data.errors]).toEqual([[], []]);
+  });
+  test("nothing is reported without consent", async () => {
+    const calls: string[] = [], real = globalThis.fetch;
+    globalThis.fetch = (async (_u: string, init: RequestInit) => { calls.push(JSON.parse(String(init.body)).kind); return new Response("{}"); }) as unknown as typeof fetch;
+    try {
+      const { allowReports, gpu, reportError, send } = await import("../src/client/report.ts");
+      reportError("one"); await send({ kind: "frames", gpu: gpu(), fps: 60, level: 2 });
+      expect(calls).toEqual([]);
+      await send({ kind: "feedback", fun: 1, fair: 1, text: "", faction: "", result: "" });
+      allowReports(true); reportError("one"); allowReports(false); reportError("two");
+      expect(calls).toEqual(["feedback", "error"]);
+    } finally { globalThis.fetch = real; }
+  });
+});

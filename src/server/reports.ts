@@ -1,4 +1,5 @@
 import type { Report } from "../shared/protocol.ts";
+import { KEEP_DAYS } from "./legal.ts";
 
 /** What beta testers send, collected without names or addresses. */
 export interface ReportData {
@@ -43,6 +44,14 @@ export class Reports {
 
   constructor(private now: () => number = Date.now) {}
 
+  /** Deletes what is older than the privacy notice allows; true if there was something. */
+  prune(): boolean {
+    const d = this.data, before = d.feedback.length + d.errors.length, since = new Date(this.now() - KEEP_DAYS * 24 * HOUR).toISOString();
+    d.feedback = d.feedback.filter((f) => f.at >= since);
+    d.errors = d.errors.filter((e) => e.last >= since);
+    return d.feedback.length + d.errors.length < before;
+  }
+
   /** False if this sender has reported too much within the hour. */
   add(r: Report, by: string): boolean {
     const now = this.now(), at = new Date(now).toISOString(), d = this.data;
@@ -50,6 +59,7 @@ export class Reports {
     const n = (this.sent.get(by) ?? 0) + 1;
     if (by && n > PER_HOUR) return false;
     this.sent.set(by, n);
+    this.prune();
     if (r.kind === "feedback") {
       const { kind: _, ...rest } = r;
       d.feedback.unshift({ at, ...rest });
