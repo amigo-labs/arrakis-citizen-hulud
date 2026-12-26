@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/amigo-labs/arrakis-citizen-hulud/compare/v0.4.0...v0.5.0) (2026-12-26)
+
+
+### Features
+
+* figures move like people, the ground trembles before the worm, and gameplay films ([eb487e3](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/eb487e3fc8a0ed10af56aa920d8f651d7b06187b))
+* figures move like people: Harkonnen run, Fremen sneak and walk the sand without rhythm, and the ground trembles before the worm ([2bacca4](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/2bacca482d2819c2d03a2d16ad3092369315cf63))
+
 ## [0.4.0](https://github.com/amigo-labs/arrakis-citizen-hulud/compare/v0.3.0...v0.4.0) (2026-12-25)
 
 
