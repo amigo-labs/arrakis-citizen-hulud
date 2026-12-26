@@ -34,8 +34,12 @@ varying vec3 vW; varying float vRock; varying vec2 vTilt; uniform float uFine;
 // Stays random for coordinates in the thousands, where simpler ones run out of digits and draw a grid.
 float hash(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), f.x), f.y);
+  vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f);
+  // hash() of all four corners at once: they share most of the work.
+  vec4 a = fract(vec4(i, i + 1.0) * 0.1031), x = a.xzxz, y = a.yyww, d = x * (x + 2.0 * y + 66.66) + 33.33 * y;
+  vec4 h = fract((x + y + 2.0 * d) * (x + d));
+  vec2 v = mix(h.xz, h.yw, f.x);
+  return mix(v.x, v.y, f.y);
 }
 const vec2 WIND = vec2(0.877, 0.480);
 /** Height of weathered stone: chipped along the layers on a wall, lumpy with pebbles on flat ground. */
@@ -44,63 +48,81 @@ float stone(vec2 p, float face) {
   return noise(p * 0.45) + mix(noise(p * 0.9) * 0.45 + noise(mat2(0.80, 0.60, -0.60, 0.80) * p * 2.3) * 0.30, noise(q) * 0.55 + noise(mat2(0.42, -0.91, 0.91, 0.42) * q * 2.2) * 0.35, face);
 }
 /** Wind ripples of one length: slope along the wind (x) and height (y). Gentle on the windward side, steep behind. */
-vec2 ripple(vec2 p, float wave, float bend) {
-  float a = dot(p, WIND) * wave + bend, seen = 1.0 - smoothstep(0.45, 1.25, fwidth(a));
-  return vec2(-(cos(a) + 0.6 * cos(2.0 * a)), -(sin(a) + 0.3 * sin(2.0 * a))) * seen;
-}
+vec2 ripple(float a) { return vec2(-(cos(a) + 0.6 * cos(2.0 * a)), -(sin(a) + 0.3 * sin(2.0 * a))); }
 `;
 
+// Nearly every pixel is only sand or only rock, so each side works out just what will be seen of it. Slopes between
+// neighbouring pixels (fwidth) have to be taken before the first branch.
 const SURFACE = /* glsl */ `
 vec2 p = vW.xz;
-float n1 = noise(p * 0.02), n2 = noise(p * 0.35), n3 = noise(p * 1.7);
-float far = smoothstep(120.0, 420.0, distance(cameraPosition, vW));
-vec3 sand = mix(vec3(0.490, 0.292, 0.148), vec3(0.640, 0.425, 0.238), n1 * 0.7 + n2 * 0.3) * (0.92 + 0.14 * n3);
-// Slip faces are swept smooth by the sand that slides down; everywhere else the wind draws ripples in two sizes.
-float lee = smoothstep(0.10, 0.34, dot(vTilt, WIND)), calm = (1.0 - lee) * smoothstep(0.80, 0.93, vUp);
-float bend = noise(p * 0.021) * 11.0 + noise(p * 0.083) * 3.4;
-vec2 small = ripple(p, 1.35, bend * 1.9 + noise(p * 0.31) * 1.7) * (0.35 + 0.65 * smoothstep(0.2, 0.65, noise(p * 0.017 + 3.0))) * calm;
-vec2 large = ripple(p, 0.21, bend * 0.8 + noise(p * 0.05 + 4.0) * 2.2) * smoothstep(0.42, 0.8, noise(p * 0.011 + 8.0) * 0.7 + noise(p * 0.04 + 1.0) * 0.3) * calm;
-// Coarse dark grains gather in the troughs, pale fine sand on the crests of dunes.
-sand *= 1.0 + 0.085 * small.y + 0.03 * large.y;
-sand *= 0.93 + 0.13 * smoothstep(-6.0, 16.0, vW.y);
-// Small slides leave tongues on the slip face.
-float slide = noise(vec2(dot(p, vec2(-0.480, 0.877)) * 0.16, dot(p, WIND) * 0.018));
-sand = mix(sand, sand * mix(vec3(0.86, 0.80, 0.77), vec3(1.06, 1.05, 1.03), smoothstep(0.35, 0.65, slide)), lee * 0.7);
-if (uFine > 0.5) {
-  // Sand streams with the wind, close to the ground: it bends around slopes and gathers on the windward crests.
-  float along = dot(p, WIND), over = dot(p, vec2(-0.480, 0.877)) + vW.y * 1.4 + (noise(p * 0.013) - 0.5) * 60.0;
-  float gust = smoothstep(0.42, 0.8, noise(vec2(along * 0.006 - uTime * 0.22, over * 0.011)));
-  float strand = noise(vec2(along * 0.021 - uTime * 1.5, over * 0.24)) * 0.6 + noise(vec2(along * 0.05 - uTime * 2.7, over * 0.42 + 5.0)) * 0.4;
-  float veil = gust * smoothstep(0.42, 0.78, strand) * (0.35 + 0.65 * smoothstep(2.0, 20.0, vW.y));
-  sand = mix(sand, vec3(0.78, 0.575, 0.375), veil * 0.34 * (1.0 - smoothstep(500.0, 1100.0, distance(cameraPosition, vW))));
-}
-// Sandstone: massive banks between thin beds, upright joints, and dark varnish where water once ran down.
-float lay = vW.y * 0.42 + noise(p * 0.018) * 3.2 + (n2 - 0.5) * 0.5, face = 1.0 - smoothstep(0.72, 0.95, vUp);
-float bank = noise(vec2(lay * 0.23, 3.0)), beds = noise(vec2(lay * 1.1, 13.0)) * 0.55 + noise(vec2(lay * 3.7, 9.0)) * 0.45;
-// On gentle slopes the layers would smear into streaks.
-beds = mix(0.5, mix(0.25 + 0.5 * noise(p * 0.09), beds, 0.2 + 0.8 * face), 0.35 + 0.65 * smoothstep(0.35, 0.7, noise(p * 0.03 + vW.y * 0.06 + 21.0)));
-vec2 wall = vec2((p.x - p.y) * 0.7, (p.x + p.y) * 0.7);
-float grit = noise(p * 0.22) * 0.5 + mix(noise(p * 0.8), noise(vec2(p.x + p.y, vW.y * 2.2) * 0.9), face) * 0.3 + mix(noise(p * 2.3), noise(vec2(p.x - p.y, vW.y * 1.4) * 2.1), face) * 0.2;
-vec3 rock = mix(vec3(0.235, 0.118, 0.070), vec3(0.395, 0.238, 0.148), smoothstep(0.25, 0.75, bank) * 0.6 + grit * 0.4);
-rock *= mix(0.72, 1.14, smoothstep(0.2, 0.75, beds));
-rock = mix(rock, vec3(0.50, 0.365, 0.255), smoothstep(0.70, 0.82, beds) * 0.35);
-float streak = noise(wall * 0.23 + vec2(0.0, vW.y * 0.012)) * 0.6 + noise(wall * 0.61 + vec2(vW.y * 0.02, 5.0)) * 0.4;
-rock = mix(rock, vec3(0.105, 0.062, 0.046), face * smoothstep(0.52, 0.80, streak) * smoothstep(0.25, 0.6, noise(p * 0.02 + 33.0) + vW.y * 0.004) * 0.72);
-rock *= 0.62 + 0.62 * grit * (0.75 + 0.25 * n3);
-// The flat tops are desert pavement: dark pebbles that the wind has laid bare, with sand between them.
-float pebbles = noise(p * 0.9) * 0.45 + noise(mat2(0.80, 0.60, -0.60, 0.80) * p * 2.3) * 0.55;
-vec3 pavement = mix(vec3(0.300, 0.180, 0.112), vec3(0.205, 0.122, 0.082), smoothstep(0.35, 0.65, pebbles)) * (0.8 + 0.4 * noise(p * 0.05 + 4.0));
-rock = mix(pavement, rock, 0.15 + 0.85 * face);
-// Sand lies on every ledge.
-rock = mix(rock, sand * 0.85, smoothstep(0.86, 0.985, vUp) * smoothstep(0.38, 0.62, noise(p * 0.045 + 2.0) * 0.6 + n1 * 0.4) * 0.7);
-float k = smoothstep(4.0, 15.0, vRock + (noise(p * 0.12) - 0.5) * 16.0);
+float n1 = noise(p * 0.02), n2 = noise(p * 0.35), n3 = noise(p * 1.7), away = distance(cameraPosition, vW);
+float far = smoothstep(120.0, 420.0, away), wide = fwidth(p.x) + fwidth(p.y), across = fwidth(dot(p, WIND)) * 1.15, chip = length(fwidth(vW));
+float k = vRock < -4.0 ? 0.0 : vRock > 23.0 ? 1.0 : smoothstep(4.0, 15.0, vRock + (noise(p * 0.12) - 0.5) * 16.0);
+float face = 1.0 - smoothstep(0.72, 0.95, vUp);
+vec2 small = vec2(0.0), large = vec2(0.0);
+vec3 sand = mix(vec3(0.490, 0.292, 0.148), vec3(0.640, 0.425, 0.238), n1 * 0.7 + n2 * 0.3) * (0.92 + 0.14 * n3) * (0.93 + 0.13 * smoothstep(-6.0, 16.0, vW.y)), rock = sand;
 // Wind keeps blowing sand onto the flat tops.
-k *= 1.0 - 0.5 * smoothstep(0.62, 0.8, noise(p * 0.028 + 7.0)) * smoothstep(0.93, 0.99, vUp);
+if (k > 0.0 && vUp > 0.93) k *= 1.0 - 0.5 * smoothstep(0.62, 0.8, noise(p * 0.028 + 7.0)) * smoothstep(0.93, 0.99, vUp);
+if (k < 1.0) {
+  // Slip faces are swept smooth by the sand that slides down; everywhere else the wind draws ripples in two sizes.
+  float lee = smoothstep(0.10, 0.34, dot(vTilt, WIND)), calm = (1.0 - lee) * smoothstep(0.80, 0.93, vUp);
+  float fineSeen = calm * (1.0 - smoothstep(0.45, 1.25, across * 1.35)), broadSeen = calm * (1.0 - smoothstep(0.45, 1.25, across * 0.21));
+  if (broadSeen > 0.0) {
+    float bend = noise(p * 0.021) * 11.0 + noise(p * 0.083) * 3.4, down = dot(p, WIND);
+    large = ripple(down * 0.21 + bend * 0.8 + noise(p * 0.05 + 4.0) * 2.2) * smoothstep(0.42, 0.8, noise(p * 0.011 + 8.0) * 0.7 + noise(p * 0.04 + 1.0) * 0.3) * broadSeen;
+    if (fineSeen > 0.0) small = ripple(down * 1.35 + bend * 1.9 + noise(p * 0.31) * 1.7) * (0.35 + 0.65 * smoothstep(0.2, 0.65, noise(p * 0.017 + 3.0))) * fineSeen;
+  }
+  // Coarse dark grains gather in the troughs, pale fine sand on the crests of dunes.
+  sand *= 1.0 + 0.085 * small.y + 0.03 * large.y;
+  // Small slides leave tongues on the slip face.
+  if (lee > 0.0) {
+    float slide = noise(vec2(dot(p, vec2(-0.480, 0.877)) * 0.16, dot(p, WIND) * 0.018));
+    sand = mix(sand, sand * mix(vec3(0.86, 0.80, 0.77), vec3(1.06, 1.05, 1.03), smoothstep(0.35, 0.65, slide)), lee * 0.7);
+  }
+  if (uFine > 0.5 && away < 1100.0) {
+    // Sand streams with the wind, close to the ground: it bends around slopes and gathers on the windward crests.
+    float along = dot(p, WIND), over = dot(p, vec2(-0.480, 0.877)) + vW.y * 1.4 + (noise(p * 0.013) - 0.5) * 60.0;
+    float gust = smoothstep(0.42, 0.8, noise(vec2(along * 0.006 - uTime * 0.22, over * 0.011)));
+    if (gust > 0.0) {
+      float strand = noise(vec2(along * 0.021 - uTime * 1.5, over * 0.24)) * 0.6 + noise(vec2(along * 0.05 - uTime * 2.7, over * 0.42 + 5.0)) * 0.4;
+      float veil = gust * smoothstep(0.42, 0.78, strand) * (0.35 + 0.65 * smoothstep(2.0, 20.0, vW.y));
+      sand = mix(sand, vec3(0.78, 0.575, 0.375), veil * 0.34 * (1.0 - smoothstep(500.0, 1100.0, away)));
+    }
+  }
+}
+if (k > 0.0) {
+  // Sandstone: massive banks between thin beds, upright joints, and dark varnish where water once ran down.
+  float lay = vW.y * 0.42 + noise(p * 0.018) * 3.2 + (n2 - 0.5) * 0.5;
+  float bank = noise(vec2(lay * 0.23, 3.0)), beds = noise(vec2(lay * 1.1, 13.0)) * 0.55 + noise(vec2(lay * 3.7, 9.0)) * 0.45;
+  // On gentle slopes the layers would smear into streaks.
+  beds = mix(0.5, mix(0.25 + 0.5 * noise(p * 0.09), beds, 0.2 + 0.8 * face), 0.35 + 0.65 * smoothstep(0.35, 0.7, noise(p * 0.03 + vW.y * 0.06 + 21.0)));
+  float grit = noise(p * 0.22) * 0.5;
+  if (face < 1.0) grit += (noise(p * 0.8) * 0.3 + noise(p * 2.3) * 0.2) * (1.0 - face);
+  if (face > 0.0) grit += (noise(vec2(p.x + p.y, vW.y * 2.2) * 0.9) * 0.3 + noise(vec2(p.x - p.y, vW.y * 1.4) * 2.1) * 0.2) * face;
+  rock = mix(vec3(0.235, 0.118, 0.070), vec3(0.395, 0.238, 0.148), smoothstep(0.25, 0.75, bank) * 0.6 + grit * 0.4);
+  rock *= mix(0.72, 1.14, smoothstep(0.2, 0.75, beds));
+  rock = mix(rock, vec3(0.50, 0.365, 0.255), smoothstep(0.70, 0.82, beds) * 0.35);
+  if (face > 0.0) {
+    vec2 wall = vec2((p.x - p.y) * 0.7, (p.x + p.y) * 0.7);
+    float streak = noise(wall * 0.23 + vec2(0.0, vW.y * 0.012)) * 0.6 + noise(wall * 0.61 + vec2(vW.y * 0.02, 5.0)) * 0.4;
+    rock = mix(rock, vec3(0.105, 0.062, 0.046), face * smoothstep(0.52, 0.80, streak) * smoothstep(0.25, 0.6, noise(p * 0.02 + 33.0) + vW.y * 0.004) * 0.72);
+  }
+  rock *= 0.62 + 0.62 * grit * (0.75 + 0.25 * n3);
+  if (face < 1.0) {
+    // The flat tops are desert pavement: dark pebbles that the wind has laid bare, with sand between them.
+    float pebbles = noise(p * 0.9) * 0.45 + noise(mat2(0.80, 0.60, -0.60, 0.80) * p * 2.3) * 0.55;
+    vec3 pavement = mix(vec3(0.300, 0.180, 0.112), vec3(0.205, 0.122, 0.082), smoothstep(0.35, 0.65, pebbles)) * (0.8 + 0.4 * noise(p * 0.05 + 4.0));
+    rock = mix(pavement, rock, 0.15 + 0.85 * face);
+    // Sand lies on every ledge.
+    if (vUp > 0.86) rock = mix(rock, sand * 0.85, smoothstep(0.86, 0.985, vUp) * smoothstep(0.38, 0.62, noise(p * 0.045 + 2.0) * 0.6 + n1 * 0.4) * 0.7);
+  }
+}
 diffuseColor.rgb = mix(sand, rock, k);
 for (int i = 0; i < 8; i++) {
   vec4 f = uFields[i];
-  if (f.z <= 0.0) continue;
-  float d = distance(p, f.xy) / f.z + (noise(p * 0.06) - 0.5) * 0.5;
+  float d = distance(p, f.xy);
+  if (f.z <= 0.0 || d > f.z * 1.25) continue;
+  d = d / f.z + (noise(p * 0.06) - 0.5) * 0.5;
   float s = (1.0 - smoothstep(0.55, 1.0, d)) * (0.35 + 0.65 * f.w);
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.285, 0.098, 0.040), vec3(0.400, 0.165, 0.070), n3 * 0.6 + n2 * 0.4) * (1.0 + 0.10 * small.y), s * (1.0 - k));
 }
@@ -109,26 +131,39 @@ for (int i = 0; i < 8; i++) {
 /** Wind ripples and rough stone catch the light close to the camera. */
 const RELIEF = /* glsl */ `#include <normal_fragment_maps>
 if (uFine > 0.5) {
-  float c0 = stone(p, face);
-  // Ledges between the layers throw a line of shade.
-  float ledge = noise(vec2((vW.y + 0.35) * 0.42 * 3.7 + noise(p * 0.018) * 11.84, 9.0)) - noise(vec2(vW.y * 0.42 * 3.7 + noise(p * 0.018) * 11.84, 9.0));
-  vec2 bump = WIND * (small.x * 0.16 + large.x * 0.07) * (1.0 - k);
-  // Single grains, as long as they are larger than a pixel.
-  float grains = (1.0 - smoothstep(0.12, 0.5, fwidth(p.x) + fwidth(p.y))) * (1.0 - k);
-  // Two turned layers, or the grid of the noise would look like cloth.
-  vec2 g1 = mat2(0.80, 0.60, -0.60, 0.80) * p * 4.1, g2 = mat2(0.42, -0.91, 0.91, 0.42) * p * 9.7;
-  bump += (vec2(noise(g1) + noise(g2), noise(g1 + 31.0) + noise(g2 + 17.0)) - 1.0) * 0.13 * grains;
-  // From afar single chips would only flicker.
-  float chips = 1.0 - smoothstep(0.25, 1.1, length(fwidth(vW)));
-  bump += vec2(stone(p + vec2(0.4, 0.0), face) - c0, stone(p + vec2(0.0, 0.4), face) - c0) * 1.9 * k * chips;
+  vec2 bump = vec2(0.0);
+  float ledge = 0.0;
+  if (k < 1.0) {
+    bump = WIND * (small.x * 0.16 + large.x * 0.07) * (1.0 - k);
+    // Single grains, as long as they are larger than a pixel.
+    float grains = (1.0 - smoothstep(0.12, 0.5, wide)) * (1.0 - k);
+    if (grains > 0.0) {
+      // Two turned layers, or the grid of the noise would look like cloth.
+      vec2 g1 = mat2(0.80, 0.60, -0.60, 0.80) * p * 4.1, g2 = mat2(0.42, -0.91, 0.91, 0.42) * p * 9.7;
+      bump += (vec2(noise(g1) + noise(g2), noise(g1 + 31.0) + noise(g2 + 17.0)) - 1.0) * 0.13 * grains;
+    }
+  }
+  if (k > 0.0) {
+    // Ledges between the layers throw a line of shade.
+    if (face > 0.0) {
+      float at = noise(p * 0.018) * 11.84;
+      ledge = noise(vec2((vW.y + 0.35) * 0.42 * 3.7 + at, 9.0)) - noise(vec2(vW.y * 0.42 * 3.7 + at, 9.0));
+    }
+    // From afar single chips would only flicker.
+    float chips = 1.0 - smoothstep(0.25, 1.1, chip);
+    if (chips > 0.0) {
+      float c0 = stone(p, face);
+      bump += vec2(stone(p + vec2(0.4, 0.0), face) - c0, stone(p + vec2(0.0, 0.4), face) - c0) * 1.9 * k * chips;
+    }
+  }
   normal = normalize(normal - (viewMatrix * vec4(bump.x, ledge * 1.6 * k * face, bump.y, 0.0)).xyz * (1.0 - far * k));
 }
 `;
 
 const FINISH = /* glsl */ `
-if (uFine > 0.5 && k < 0.5) {
+if (uFine > 0.5 && k < 0.5 && wide < 0.28) {
   // Here and there a grain of quartz mirrors the sun.
-  float lit = dot(reflectedLight.directDiffuse, vec3(0.333)), wide = fwidth(p.x) + fwidth(p.y);
+  float lit = dot(reflectedLight.directDiffuse, vec3(0.333));
   vec2 g = floor(p * 5.0);
   vec3 facet = normalize(vec3(hash(g) - 0.5, 0.9, hash(g + 7.7) - 0.5)), half_ = normalize(normalize(cameraPosition - vW) + uSunAt);
   outgoingLight += vec3(1.0, 0.86, 0.66) * lit * 7.0 * smoothstep(0.986, 0.998, dot(facet, half_)) * (1.0 - smoothstep(0.10, 0.34, length(fract(p * 5.0) - 0.5))) * step(0.82, hash(g + 3.1)) * (1.0 - smoothstep(0.05, 0.28, wide));
@@ -332,7 +367,7 @@ export function buildSky(): THREE.Mesh {
         vec3 c = mix(vec3(0.66, 0.65, 0.63), vec3(0.185, 0.315, 0.50), smoothstep(0.02, 0.70, h));
         vec3 low = mix(vec3(0.800, 0.680, 0.570), vec3(0.965, 0.800, 0.595), near_ * near_);
         c = mix(c, low, exp(-h * 6.4) * 0.97);
-        c += vec3(1.0, 0.76, 0.46) * (pow(s, 2600.0) * 14.0 + pow(s, 260.0) * 0.55 + pow(s, 14.0) * 0.30);
+        if (s > 0.6) c += vec3(1.0, 0.76, 0.46) * (pow(s, 2600.0) * 14.0 + pow(s, 260.0) * 0.55 + pow(s, 14.0) * 0.30);
         c = moon(c, v, normalize(vec3(0.80, 0.30, 0.52)), 0.052);
         c = moon(c, v, normalize(vec3(0.62, 0.42, 0.66)), 0.024);
         // High veils of dust drawn out by the wind.
