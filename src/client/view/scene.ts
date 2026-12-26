@@ -3,21 +3,24 @@ import { CLASSES, ORNI, WORM, type ClassId } from "../../shared/config.ts";
 import { COLS, H, ROWS, W, clamp, ground, isRock, rockDepth, traceWorld, type Vec3 } from "../../shared/map.ts";
 import type { Fx, PlayerView, Snapshot, WormView } from "../../shared/protocol.ts";
 import { Machine, buildDevice } from "./models.ts";
-import { Particles, type Spray } from "./particles.ts";
+import { Particles, buildStorm, type Spray } from "./particles.ts";
 import { Soldier, rehearse } from "./soldier.ts";
 import { buildLandmarks } from "./landmarks.ts";
 import { Prints, buildLitter } from "./litter.ts";
-import { DUST, softenShadows } from "./light.ts";
+import { DUST, softenShadows, thickenAir } from "./light.ts";
 import { EXPOSURE, Finish, uPost } from "./post.ts";
 import { coarsen, work } from "./kit.ts";
 import { relief } from "./relief.ts";
-import { SUN, U, buildSky, buildStorm, buildTerrain } from "./terrain.ts";
+import { SUN, U, buildSky, buildTerrain } from "./terrain.ts";
 import { WormMesh } from "./worm.ts";
 
 const FX_LIFE: Partial<Record<Fx["k"], number>> = {
   telegraph: 0.5, breach: 0.9, emp: 0.5, scan: 0.9, thump: 0.8, heal: 0.5, blow: 1.5, surge: 0.8,
 };
-const COLOR = { sand: 0xd2ab7c, smoke: 0x4a3a30, fire: 0xffa040, spice: 0xb8582a, blood: 0x6a1408, acid: 0xa9c94a, spark: 0xbfe6ff };
+const COLOR = { sand: 0xd8b98c, earth: 0x9a7448, smoke: 0x3a302a, fire: 0xff9a3a, spice: 0xb0643a, blood: 0x6a1408, acid: 0xa9c94a, spark: 0xbfe6ff };
+
+/** Strength of the sun, the light from the sky and the reflections, and the colour of the haze. */
+const DAY = { sun: 4.3, sky: 1.75, mirror: 0.6 }, AIR = 0xd4b08c;
 
 /** Looking direction and mode; main.ts turns mouse movement into yaw and pitch. */
 export interface View { yaw: number; pitch: number }
@@ -28,10 +31,10 @@ export class Scene {
   private gl: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private sky = buildSky();
-  private sun = new THREE.DirectionalLight(0xffe0b0, 3.1);
-  private ambient = new THREE.HemisphereLight(0xc8d4e8, 0xc98a55, 2.3);
+  private sun = new THREE.DirectionalLight(0xffd9a8, DAY.sun);
+  private ambient = new THREE.HemisphereLight(0xb4c6e4, 0xc08a58, DAY.sky);
   private blast = new THREE.PointLight(0xffa040, 0, 420, 1.3);
-  private fog = new THREE.Fog(0xdcae80, 700, 3400);
+  private fog = new THREE.Fog(AIR, 700, 3400);
   private soldiers = new Map<number, Soldier>();
   private machines = new Map<number, Machine>();
   private devices = new Map<number, THREE.Group>();
@@ -61,6 +64,7 @@ export class Scene {
 
   constructor(private canvas: HTMLCanvasElement) {
     softenShadows();
+    thickenAir();
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.gl.shadowMap.enabled = true;
     this.gl.toneMapping = THREE.ACESFilmicToneMapping;
@@ -101,7 +105,7 @@ export class Scene {
     this.sun.castShadow = level > 0;
     const size = level === 2 ? 2048 : 1024;
     this.sun.shadow.radius = level === 2 ? 14 : 1;
-    this.sun.shadow.normalBias = level === 2 ? 0.55 : 1.2;
+    this.sun.shadow.normalBias = level === 2 ? 1.1 : 1.6;
     if (this.sun.shadow.mapSize.x !== size) {
       this.sun.shadow.mapSize.set(size, size);
       this.sun.shadow.map?.dispose();
@@ -175,20 +179,31 @@ export class Scene {
         case "flash": spray(f, z, { n: 14, speed: 60, up: 60, life: 0.4, size: 16, color: 0xffffff, glow: 0.8 }); this.light(f, z, 0xffffff, 900); break;
         case "boom": {
           const big = clamp((f.r ?? 40) / 45, 0.7, 5);
-          spray(f, z, { n: 16 * big, speed: 60 * big, up: 60 * big, life: 0.45, size: 9 * big, color: COLOR.fire, grow: 26 * big, glow: 0.85 });
-          spray(f, z, { n: 2, speed: 2, life: 0.12, size: 46 * big, color: 0xffd9a0, glow: 1 });
-          spray(f, z, { n: 18 * big, speed: 130 * big, up: 130 * big, life: 1.1, size: 1.7, color: 0xffa040, gravity: 170, glow: 1, alpha: 1 });
-          spray(f, z, { n: 14 * big, speed: 90 * big, up: 70 * big, life: 1.1, size: 7 * big, color: COLOR.sand, gravity: 110, grow: 9, alpha: 0.75 });
+          const low = z - ground(f.x, f.y) < 25, more = Math.min(2.2, big);
+          // A flash of two frames, a ball of fire that is gone at once, and the smoke it turns into.
+          spray(f, z, { n: 2, speed: 2, life: 0.09, size: 62 * big, color: 0xffe2b8, glow: 1 });
+          spray(f, z + 3, { n: 15 * more, speed: 46 * big, up: 58 * big, life: 0.42, size: 13 * big, color: COLOR.fire, grow: 44 * big, glow: 0.8, spread: 6 * big });
+          spray(f, z + 4, { n: 13 * more, speed: 24 * big, up: 62 * big, life: 4.6, size: 16 * big, color: COLOR.smoke, grow: 11, alpha: 0.6, bloom: 5, spread: 9 * big });
+          spray(f, z, { n: 14 * more, speed: 130 * big, up: 130 * big, life: 1.1, size: 1.4, color: 0xffa040, gravity: 170, glow: 1, alpha: 1 });
+          if (low && !isRock(f.x, f.y)) {
+            // Earth goes up in a steep fountain and falls back, a skirt of dust races along the ground, haze stays.
+            spray(f, z, { n: 26 * more, speed: 42 * big, up: 170 * Math.sqrt(big), life: 1.9, size: 9 * big, color: COLOR.earth, gravity: 125, grow: 7, alpha: 0.8, spread: 9 * big });
+            spray(f, z, { n: 22 * more, speed: 62 * big, up: 150 * Math.sqrt(big), life: 1.7, size: 1.5, color: 0x5c4128, gravity: 140, alpha: 1 });
+            spray(f, z + 2, { n: 24 * more, speed: 120 * big, up: 9, life: 1.8, size: 8 * big, color: COLOR.sand, grow: 20, alpha: 0.55 });
+            spray(f, z + 5, { n: 9 * more, speed: 22 * big, up: 14, life: 6, size: 22 * big, color: COLOR.sand, grow: 8, alpha: 0.24, spread: 26 * big });
+          } else spray(f, z, { n: 18 * more, speed: 85 * big, up: 85, life: 1.3, size: 1.8, color: 0x6d4c36, gravity: 150, alpha: 1 });
           if (z - ground(f.x, f.y) < 25) this.prints.add(f.x, f.y, near, 62 * big, 62 * big, now, 45, true, 0.75);
-          spray(f, z, { n: 16 * big, speed: 34 * big, up: 45 * big, life: 1.8, size: 11 * big, color: COLOR.smoke, grow: 14, alpha: 0.5 });
           this.light(f, z, COLOR.fire, 700 * big);
           if (big > 1.5) this.cloud(f.x, f.y, 50 * big, 0.003);
           this.kick(7 * big * Math.max(0, 1 - near / 350));
           break;
         }
         case "breach":
-          spray(f, z, { n: 150, speed: 150, up: 150, life: 1.7, size: 13, color: COLOR.sand, gravity: 115, spread: 34, grow: 8, alpha: 0.85 });
-          spray(f, z, { n: 45, speed: 70, up: 40, life: 3, size: 26, color: COLOR.sand, grow: 22, spread: 50, alpha: 0.38 });
+          // A crown of sand around the maw, clods among it, and a cloud that hangs over the place for a while.
+          spray(f, z, { n: 170, speed: 95, up: 200, life: 2.6, size: 17, color: COLOR.sand, gravity: 118, spread: (f.r ?? 45) * 0.95, grow: 12, alpha: 0.7 });
+          spray(f, z, { n: 110, speed: 130, up: 190, life: 2.3, size: 2.6, color: COLOR.earth, gravity: 130, spread: (f.r ?? 45) * 0.9, alpha: 1 });
+          spray(f, z + 2, { n: 60, speed: 190, up: 12, life: 2.6, size: 17, color: COLOR.sand, grow: 24, spread: 40, alpha: 0.5 });
+          spray(f, z + 12, { n: 34, speed: 46, up: 42, life: 7.5, size: 40, color: COLOR.sand, grow: 13, spread: 62, alpha: 0.30 });
           this.kick(26 * Math.max(0, 1 - near / 750));
           break;
         case "surge": spray(f, z, { n: 80, speed: 170, up: 45, life: 1.2, size: 12, color: COLOR.sand, gravity: 40, grow: 10 }); this.kick(9 * Math.max(0, 1 - near / 400)); break;
@@ -253,9 +268,9 @@ export class Scene {
     this.blast.intensity *= Math.exp(-9 * dt);
     this.particles.points.visible = !dark;
     this.particles.update(dt);
-    this.sun.intensity = 3.1 * (1 - sonar * 0.97);
-    this.ambient.intensity = 2.3 * (1 - sonar * 0.88);
-    this.scene.environmentIntensity = 0.55 * (1 - sonar * 0.9);
+    this.sun.intensity = DAY.sun * (1 - sonar * 0.97);
+    this.ambient.intensity = DAY.sky * (1 - sonar * 0.88);
+    this.scene.environmentIntensity = DAY.mirror * (1 - sonar * 0.9);
     this.sky.position.copy(this.camera.position);
     const f = this.look;
     // Moving the shadow box in whole steps keeps shadow edges from crawling.
@@ -300,7 +315,7 @@ export class Scene {
   private steps(p: PlayerView, now: number, side: number, way: number) {
     if (!side || p.air || p.ski || p.riding || p.camo || !this.level || rockDepth(p.x, p.y) > -2 || p.z - ground(p.x, p.y) > 1.5) return;
     const c = Math.cos(way), s = Math.sin(way), w = side * 1.2, ahead = 3;
-    this.prints.add(p.x + c * ahead - s * w, p.y + s * ahead + c * w, way, 4, 2.1, now, 28, false, 0.5);
+    this.prints.add(p.x + c * ahead - s * w, p.y + s * ahead + c * w, way, 4.6, 2.7, now, 40, false, 0.6);
   }
 
   private vehicles(s: Snapshot, now: number, dt: number, dark: boolean) {
@@ -364,7 +379,7 @@ export class Scene {
   private wormDust(s: Snapshot, dt: number, own: boolean) {
     const w = s.worm!;
     this.dustClock += dt;
-    if (own || w.state === "driven" || this.dustClock < 0.03) return;
+    if ((own && U.uSonar.value > 0.5) || w.state === "driven" || this.dustClock < 0.03) return;
     this.dustClock = 0;
     const z = ground(w.x, w.y), near = Math.hypot(w.x - s.you.x, w.y - s.you.y);
     // The ground trembles under people who stand on it, more and more as he comes closer.
@@ -375,7 +390,14 @@ export class Scene {
     }
     if (w.state === "telegraph") this.particles.spray(w.x, w.y, z, { n: 7, speed: 40, up: 60, life: 0.8, size: 9, color: COLOR.sand, gravity: 90, spread: 40 });
     else if (w.state === "under") this.particles.spray(w.x, w.y, z + 5, { n: 3, speed: 26, up: 40, life: 1.1, size: 9, color: COLOR.sand, gravity: 50, spread: 26, grow: 9, alpha: 0.6 });
-    else for (let i = 0; i < w.body.length; i += 6) this.particles.spray(w.body[i], w.body[i + 1], ground(w.body[i], w.body[i + 1]) + 3, { n: 1, speed: 30, up: 22, life: 1, size: 10, color: COLOR.sand, gravity: 40, spread: 26, grow: 10, alpha: 0.5 });
+    else {
+      // Sand that lay on the back runs down the flanks of the rising body.
+      for (let i = 0; i < 9; i++) {
+        const p = this.worm.flank(Math.random(), Math.random());
+        if (p && p.y > ground(p.x, p.z) + 6) this.particles.spray(p.x, p.z, p.y, { n: 1, speed: 7, up: 4, life: 1.5, size: i % 3 ? 7 : 15, color: COLOR.sand, gravity: 95, grow: 7, alpha: i % 3 ? 0.75 : 0.35 });
+      }
+      for (let i = 0; i < w.body.length; i += 6) this.particles.spray(w.body[i], w.body[i + 1], ground(w.body[i], w.body[i + 1]) + 3, { n: 1, speed: 30, up: 22, life: 1, size: 10, color: COLOR.sand, gravity: 40, spread: 26, grow: 10, alpha: 0.5 });
+    }
   }
 
   private projectiles(s: Snapshot, now: number, sonar: number) {
@@ -464,17 +486,17 @@ export class Scene {
     this.storm.visible = !!s.storm && !inside && sonar < 0.5;
     if (s.storm) {
       this.storm.position.set(s.storm.x, 0, s.storm.y);
-      this.storm.scale.set(s.storm.r * (1 + 0.02 * Math.sin(now)), 230, s.storm.r * (1 + 0.02 * Math.cos(now * 1.3)));
+      this.storm.scale.set(s.storm.r, 390, s.storm.r);
       if (!inside && Math.random() < dt * 25) {
         const a = Math.random() * Math.PI * 2;
-        this.particles.spray(s.storm.x + Math.cos(a) * s.storm.r, s.storm.y + Math.sin(a) * s.storm.r, 40, { n: 1, speed: 40, up: 20, life: 3, size: 120, color: 0xb0763e, grow: 20, alpha: 0.5 });
+        this.particles.spray(s.storm.x + Math.cos(a) * s.storm.r, s.storm.y + Math.sin(a) * s.storm.r, 24, { n: 1, speed: 40, up: 26, life: 3.4, size: 70, color: 0xb98f60, grow: 26, alpha: 0.42 });
       }
     }
     if (inside) this.particles.spray(this.look.x, this.look.z, this.look.y + 10, { n: 5, speed: 150, up: 8, life: 1, size: 14, color: COLOR.sand, spread: 80, alpha: 0.55 });
     const k = Math.min(1, dt * 2.5), far = inside ? 110 : 3400, close = inside ? 5 : 700;
     this.fog.near += (close - this.fog.near) * k;
     this.fog.far += (far - this.fog.far) * k;
-    this.fog.color.setHex(inside ? 0xb07a45 : 0xdcae80).multiplyScalar(1 - sonar * 0.99);
+    this.fog.color.setHex(inside ? 0xb07a45 : AIR).multiplyScalar(1 - sonar * 0.99);
     ((this.sky.material as THREE.ShaderMaterial).uniforms.uDust.value) = clamp(1 - (this.fog.far - 110) / 1500, 0, 1);
     if (!s.you.alive || sonar > 0 || this.level === 0) return;
     // A little drifting sand, always.
@@ -571,8 +593,8 @@ export class Scene {
     for (const m of U.uMarks.value) m.w = 0;
     this.storm.visible = false;
     this.tracers.count = this.shots.count = this.blips.count = 0;
-    this.sun.intensity = 3.1; this.ambient.intensity = 2.3; this.scene.environmentIntensity = 0.55;
-    this.fog.color.setHex(0xdcae80); this.fog.near = 700; this.fog.far = 3400;
+    this.sun.intensity = DAY.sun; this.ambient.intensity = DAY.sky; this.scene.environmentIntensity = DAY.mirror;
+    this.fog.color.setHex(AIR); this.fog.near = 700; this.fog.far = 3400;
     for (const v of U.uEmitters.value) v.z = 0;
     // While the menu is open there is time to finish the models of all classes, one after the other.
     if (!work(Math.min(20, 6 + dt * 150)) && this.rehearsal.length) { const c = this.rehearsal.pop()!; rehearse(c, CLASSES[c].faction); }

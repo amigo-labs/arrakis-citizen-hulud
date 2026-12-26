@@ -295,6 +295,13 @@ export class WormMesh {
     this.head.visible = !sonar;
   }
 
+  /** A point on the side of the body, both numbers from 0 to 1; null while there is none. */
+  flank(along: number, around: number): THREE.Vector3 | null {
+    if (!this.body.visible) return null;
+    const n = (Math.floor(along * (RINGS - 1)) * SIDES + Math.floor(around * SIDES) % SIDES) * 3;
+    return new THREE.Vector3(this.pos[n], this.pos[n + 1], this.pos[n + 2]);
+  }
+
   private liftAt(t: number): number {
     for (let i = 0; i < this.trace.length - 1; i++) {
       const a = this.trace[i], b = this.trace[i + 1];

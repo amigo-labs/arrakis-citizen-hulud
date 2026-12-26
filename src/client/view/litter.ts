@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { H, W, ground, rockDepth } from "../../shared/map.ts";
 import { surface } from "./relief.ts";
-import { U } from "./terrain.ts";
+import { SUN, U } from "./terrain.ts";
 
 /** Fixed pseudo-random numbers, so everybody sees the same stones. */
 function dice(seed: number) {
@@ -77,22 +77,34 @@ export class Prints {
     quad.setAttribute("info", this.info);
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
-      uniforms: { uTime: U.uTime, uSonar: U.uSonar },
-      vertexShader: `attribute vec4 info; varying vec2 q; varying vec4 vI;
-        void main() { q = position.xz * 2.0; vI = info; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `varying vec2 q; varying vec4 vI; uniform float uTime, uSonar;
+      uniforms: { uTime: U.uTime, uSonar: U.uSonar, uSun: { value: SUN } },
+      vertexShader: `attribute vec4 info; varying vec2 q, vSun; varying vec4 vI; uniform vec3 uSun;
+        void main() {
+          q = position.xz * 2.0; vI = info;
+          vSun = vec2(dot(normalize(instanceMatrix[0].xyz), uSun), dot(normalize(instanceMatrix[2].xyz), uSun));
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `varying vec2 q, vSun; varying vec4 vI; uniform float uTime, uSonar;
+        // How deep the sand is pressed in, with a low rim where it was pushed aside.
+        float depth(vec2 q) {
+          if (vI.z < 0.5) {
+            float d = min(length((q - vec2(0.24, 0.0)) / vec2(0.56, 0.62)), length((q + vec2(0.52, 0.0)) / vec2(0.32, 0.48)));
+            return 1.0 - smoothstep(0.62, 1.0, d) - 0.35 * smoothstep(0.95, 1.12, d) * (1.0 - smoothstep(1.12, 1.45, d));
+          }
+          float a = atan(q.y, q.x), d = length(q) + 0.05 * sin(a * 5.0 + vI.x) + 0.03 * sin(a * 11.0 + vI.x * 2.0);
+          return (1.0 - smoothstep(0.05, 0.52, d)) - 0.5 * smoothstep(0.44, 0.60, d) * (1.0 - smoothstep(0.60, 0.95, d));
+        }
         void main() {
           float age = (uTime - vI.x) / max(vI.y, 0.01);
           if (age < 0.0 || age > 1.0 || uSonar > 0.5) discard;
-          float a;
-          if (vI.z < 0.5) {
-            // Sole and heel.
-            a = 1.0 - smoothstep(0.55, 1.0, min(length((q - vec2(0.28, 0.0)) / vec2(0.62, 0.8)), length((q + vec2(0.6, 0.0)) / vec2(0.34, 0.62))));
-          } else {
-            float n = sin(atan(q.y, q.x) * 7.0 + vI.x) * 0.09 + sin(atan(q.y, q.x) * 13.0) * 0.06;
-            a = 1.0 - smoothstep(0.25, 0.95, length(q) + n);
-          }
-          gl_FragColor = vec4(vI.z < 0.5 ? vec3(0.23, 0.10, 0.035) : vec3(0.035, 0.018, 0.010), a * vI.w * (1.0 - age * age));
+          float e = 0.09, here = depth(q), scorch = step(0.5, vI.z);
+          // The wall towards the sun lies in the shade, the one across from it is lit.
+          float shade = (depth(q - vec2(e, 0.0)) - depth(q + vec2(e, 0.0))) * vSun.x + (depth(q - vec2(0.0, e)) - depth(q + vec2(0.0, e))) * vSun.y;
+          float dark = max(-shade, 0.0) * 1.1 + max(here, 0.0) * mix(0.34, 0.45, scorch), light = max(shade, 0.0) * 0.75;
+          // Soot over the crater, thinning out in rays.
+          float a = atan(q.y, q.x), soot = scorch * 0.55 * (1.0 - smoothstep(0.1, 0.95, length(q) + 0.10 * sin(a * 9.0 + vI.x) + 0.07 * sin(a * 23.0)));
+          dark = 1.0 - (1.0 - min(dark, 0.9)) * (1.0 - soot);
+          vec3 c = mix(mix(vec3(0.17, 0.085, 0.040), vec3(0.03, 0.018, 0.012), scorch * step(light, dark)), vec3(1.0, 0.82, 0.58), step(dark, light));
+          gl_FragColor = vec4(c, clamp(max(dark, light), 0.0, 1.0) * vI.w * (1.0 - age * age) * (1.0 - smoothstep(0.86, 1.0, max(abs(q.x), abs(q.y)))));
         }`,
     });
     this.mesh = new THREE.InstancedMesh(quad, mat, MAX);

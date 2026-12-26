@@ -4,7 +4,7 @@ import { contact, mesh, pivot, settle, type Kit, type Look } from "./kit.ts";
 
 const X = Math.PI / 2;
 const HULL: Look = { c: 0x5a5f66, r: 0.5, m: 0.65, panel: 7 }, PLATE: Look = { c: 0x7d828a, r: 0.45, m: 0.65, panel: 5 };
-const DARK: Look = { c: 0x26282c, r: 0.55, m: 0.6 }, STEEL: Look = { c: 0x8b9097, r: 0.35, m: 0.9 }, RUST: Look = { c: 0x80401f, r: 0.85, m: 0.35 };
+const DARK: Look = { c: 0x26282c, r: 0.55, m: 0.6 }, STEEL: Look = { c: 0x8b9097, r: 0.35, m: 0.9 }, RUST: Look = { c: 0x5f3421, r: 0.9, m: 0.25 };
 const RUBBER: Look = { c: 0x18191b, r: 0.9 }, HAZARD: Look = { c: 0xb97714, r: 0.6, m: 0.2 }, BRASS: Look = { c: 0xa57c34, r: 0.4, m: 0.9 };
 const LIGHT: Look = { c: 0xff6a08, glow: 0.9 }, WINDOW: Look = { c: 0xff6408, glow: 0.7 }, RED: Look = { c: 0xff1204, glow: 0.8 }, BLUE: Look = { c: 0x1878ff, glow: 1 };
 const GLASS: Look = { c: 0x24485a, r: 0.08, m: 0.7 }, SPICE: Look = { c: 0x9a3208, r: 1 };

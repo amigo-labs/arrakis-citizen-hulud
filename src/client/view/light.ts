@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { FullScreenQuad, Pass } from "three/examples/jsm/postprocessing/Pass.js";
+import { SUN } from "./terrain.ts";
 
 const UV = "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
 const DEPTH = /* glsl */ `
@@ -183,4 +184,25 @@ export function softenShadows() {
   // Shadows also fade out at the edge of the box instead of ending in a line.
   const fade = "vec2 rim = abs(shadowCoord.xy - 0.5) * 2.0;\nshadow = mix(shadow, 1.0, smoothstep(0.86, 0.99, max(rim.x, rim.y)));\n";
   chunk.shadowmap_pars_fragment = src.slice(0, test) + SOFT + src.slice(test, end) + fade + src.slice(end);
+}
+
+/**
+ * Dusty air instead of the built-in fog: it thickens evenly with distance, lies in the hollows, and glows towards the sun.
+ * `near` and `far` of the fog still say how far one can see, which the storm uses.
+ */
+export function thickenAir() {
+  const chunk = THREE.ShaderChunk as Record<string, string>, sun = SUN.toArray().map((v) => v.toFixed(5)).join(", ");
+  chunk.fog_pars_vertex = "#ifdef USE_FOG\n varying vec3 vFogAt;\n#endif";
+  chunk.fog_vertex = "#ifdef USE_FOG\n vFogAt = mvPosition.xyz;\n#endif";
+  chunk.fog_pars_fragment = "#ifdef USE_FOG\n uniform vec3 fogColor; varying vec3 vFogAt; uniform float fogNear, fogFar;\n#endif";
+  chunk.fog_fragment = `#ifdef USE_FOG
+    float fogLong = length(vFogAt);
+    vec3 fogWay = (vec4(vFogAt / fogLong, 0.0) * viewMatrix).xyz;
+    // Dust sinks: looking up or standing high there is less of it.
+    float fogLow = exp(-max(0.0, cameraPosition.y + fogWay.y * fogLong * 0.5) / 260.0);
+    float fogAmount = max(smoothstep(fogNear, fogFar, fogLong) * 0.96, 1.0 - exp(-pow(fogLong / (fogFar * 0.62), 1.15) * (0.35 + 0.65 * fogLow)));
+    float fogSun = max(dot(fogWay, vec3(${sun})), 0.0);
+    vec3 fogTint = fogColor * mix(vec3(0.90, 0.95, 1.08), vec3(1.30, 1.12, 0.86), 0.25 * fogSun + 0.75 * pow(fogSun, 6.0));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogTint, fogAmount);
+  #endif`;
 }
