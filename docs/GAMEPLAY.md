@@ -7,14 +7,16 @@ see exactly what a player of that side sees. **Click a picture to watch the film
 
 ## House Harkonnen: firepower
 
-[![Harkonnen soldiers with jetpacks around a harvester while the worm bursts out of the sand](videos/harkonnen.webp)](videos/harkonnen.mp4)
+[![A carryall lifts a harvester while the worm bursts out of the sand right behind it](videos/harkonnen.webp)](videos/harkonnen.mp4)
 
 **[Watch with sound](videos/harkonnen.mp4)**
 
-1. **0:00, a Shock Trooper.** The carryall lifts a full harvester just in time, for 1,250 spice. The jetpack then takes
-   you up to an outpost under attack. The shield is safe here, because the outpost stands on rock.
-2. **0:10, a Harvester Engineer.** Two harvesters on open sand are loud, and the worm hears them. He swallows the first
-   one. While the carryall fetches the second, he snatches an ornithopter from the sky.
+1. **0:00, a Harvester Engineer.** The harvester is full and the carryall is on its way, but so is the worm. He bursts out
+   right behind the machine as it takes off with 1,250 spice.
+2. **0:07, an Incinerator.** The next load leaves the desert while Fremen attack on the worm's back. They are thrown off,
+   he dives, and you take out a Sandrider. The fallen stay where they fell.
+3. **0:13, another Harvester Engineer.** Two harvesters on open sand are loud, and the worm hears them. He
+   swallows the one in front of you before it is even half full.
 
 **How you win:** lift enough spice into orbit, or plant the atomic charge in the Sietch and keep the Fremen away from it.
 
@@ -24,10 +26,11 @@ see exactly what a player of that side sees. **Click a picture to watch the film
 
 **[Watch with sound](videos/fremen.mp4)**
 
-1. **0:00, a Saboteur.** Glide down the dunes on sand-skis while the worm swallows a harvester right beside you.
-2. **0:09, another Saboteur.** Get close to an outpost, place your charges and blow it up.
-3. **0:16, a Sandrider.** When the worm surfaces, throw the hooks. With a second rider on his back he obeys, as long as
-   both of you keep your balance.
+1. **0:00, a Sandrider.** Glide down the dunes on sand-skis towards a harvester, until the worm takes it right in front of
+   you.
+2. **0:07, a Saboteur.** Get close to an outpost, hide in the smoke, place your charges and blow it up.
+3. **0:13, another Sandrider.** When the worm surfaces, throw the hooks. With a second rider on his back he obeys, as long
+   as both of you keep your balance.
 
 **How you win:** destroy all three outposts, or ride Shai-Hulud into the Harkonnen fortress.
 
@@ -39,9 +42,9 @@ see exactly what a player of that side sees. **Click a picture to watch the film
 
 You are blind under the sand. Bright rings are vibrations, red is rock that you cannot cross.
 
-1. **0:00** Follow the noise, dive for momentum and burst out: three soldiers and an ornithopter in one bite.
-2. **0:12** Fully grown, you take a harvester and the ornithopter above it.
-3. **0:18** Soldiers who stay together on the sand are a meal, too: four at once.
+1. **0:00** Follow the noise, gather momentum and burst out: three soldiers and an ornithopter in one bite.
+2. **0:06** Fully grown, you take a harvester and the ornithopter above it, right below the walls of the fortress.
+3. **0:11** A battle is the loudest place in the desert. Two ornithopters fly too low, and you get both.
 
 **How you win:** eat enough soldiers, harvesters and ornithopters, or let time run out while nobody else has won.
 
