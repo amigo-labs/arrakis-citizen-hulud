@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/amigo-labs/arrakis-citizen-hulud/compare/v0.5.0...v0.6.0) (2026-12-27)
+
+
+### Features
+
+* a more realistic desert, in look, movement, weapons and sound ([#20](https://github.com/amigo-labs/arrakis-citizen-hulud/issues/20)) ([10e29b7](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/10e29b75579055521320c567bd5369fb4b90835a))
+* the menu links to an imprint and a privacy notice, and errors and frame rates are only sent if you allow it ([#18](https://github.com/amigo-labs/arrakis-citizen-hulud/issues/18)) ([a24fb10](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/a24fb109e2bb1ab563ec3e7e7a6a3312b7a1064a))
+
 ## [0.5.0](https://github.com/amigo-labs/arrakis-citizen-hulud/compare/v0.4.0...v0.5.0) (2026-12-26)
 
 
