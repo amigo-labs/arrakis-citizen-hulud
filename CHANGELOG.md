@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.7.0](https://github.com/amigo-labs/arrakis-citizen-hulud/compare/v0.6.0...v0.7.0) (2026-12-28)
+
+
+### Features
+
+* smoother play, because models are made beside the game and automatic graphics aim for 60 frames per second ([83ba111](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/83ba111f140bd5a1222aeb129c91872c47991710))
+* the crosshair shows hits, and a hint explains why shots at the buried worm do nothing ([2c12a78](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/2c12a78bc7f37ebcda2c027a9ee17550590d297e))
+
+
+### Bug Fixes
+
+* the worm answers its player at once instead of after the way to the server and back ([6809632](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/6809632c7a9520b8005606d1feabba45d9e9e2bc))
+* the worm glides along rock instead of twitching from side to side ([24c49b3](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/24c49b382e7659bc664b46c92c707c2aaac6eda4))
+
 ## [0.6.0](https://github.com/amigo-labs/arrakis-citizen-hulud/compare/v0.5.0...v0.6.0) (2026-12-27)
 
 
