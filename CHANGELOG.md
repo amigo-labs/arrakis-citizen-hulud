@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.8.0](https://github.com/amigo-labs/arrakis-citizen-hulud/compare/v0.7.0...v0.8.0) (2026-12-28)
+
+
+### Features
+
+* a new kind of problem opens an issue at GitHub by itself ([b186f23](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/b186f23aa04a30228d8de72d3e2bf3b22f842258))
+* play on this computer, and bug reports that send themselves ([a84c110](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/a84c110a6f00fc0f30a28281dc4e8092691442e8))
+* play on this computer, automatic bug reports, and shots that hit the leaping worm ([c4fdb52](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/c4fdb528130bdbdf871f7a3a71bdc1ce25e45e35))
+
+
+### Bug Fixes
+
+* no hitch when a camouflaged figure appears for the first time ([8ce587b](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/8ce587ba7677ad47c937229b5f8f465653547004))
+* no more hitches when a harvester, a shot or the worm's sense appears for the first time ([b98d4bf](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/b98d4bfbee99622171663121a096053a917522df))
+* shots hit the leaping worm wherever it is seen, however high it leaps ([031959d](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/031959de65d32f514fcd738c590da3ead993f3e4))
+
 ## [0.7.0](https://github.com/amigo-labs/arrakis-citizen-hulud/compare/v0.6.0...v0.7.0) (2026-12-28)
 
 
