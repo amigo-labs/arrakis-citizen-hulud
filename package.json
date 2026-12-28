@@ -10,7 +10,7 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json",
     "balance": "bun scripts/balance.ts",
-    "build": "bun build src/client/index.html --outdir dist --minify",
+    "build": "bun build src/client/index.html --outdir dist --minify && bun build src/client/view/smith.ts --outfile dist/smith.js --target browser --minify",
     "dev:cf": "wrangler dev",
     "deploy:cf": "wrangler deploy"
   },

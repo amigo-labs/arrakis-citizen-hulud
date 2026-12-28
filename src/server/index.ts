@@ -102,12 +102,20 @@ function caller(req: Request, server: Bun.Server<unknown>): string {
   return LOCAL.test(ip) ? "" : sender(ip);
 }
 
+/** The thread that makes the models is a file of its own, which the bundler does not find through the page. */
+let smith: Promise<string> | undefined;
+async function buildSmith() {
+  const { outputs } = await Bun.build({ entrypoints: [join(import.meta.dir, "../client/view/smith.ts")], target: "browser", minify: process.env.NODE_ENV === "production" });
+  return outputs[0].text();
+}
+
 const server = Bun.serve<{ code: string; client?: Client }>({
   port,
   hostname: "0.0.0.0",
   development: process.env.NODE_ENV !== "production",
   routes: {
     "/": page,
+    "/smith.js": async () => new Response(await (smith ??= buildSmith()), { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" } }),
     "/health": () => new Response("ok"),
   },
   fetch(req, server) {

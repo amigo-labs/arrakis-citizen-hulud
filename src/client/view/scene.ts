@@ -9,7 +9,7 @@ import { buildLandmarks } from "./landmarks.ts";
 import { Prints, buildLitter } from "./litter.ts";
 import { DUST, softenShadows, thickenAir } from "./light.ts";
 import { EXPOSURE, Finish, uPost } from "./post.ts";
-import { coarsen, work } from "./kit.ts";
+import { coarsen, hire, work } from "./kit.ts";
 import { relief } from "./relief.ts";
 import { SUN, U, buildSky, buildTerrain } from "./terrain.ts";
 import { WormMesh } from "./worm.ts";
@@ -91,6 +91,7 @@ export class Scene {
       this.worm.root, this.tracers, this.shots, this.blips, this.storm, this.particles.points, this.prints.mesh, this.litter,
     );
     this.scene.environment = this.reflections();
+    hire();
     this.setLevel(2);
   }
 
@@ -106,9 +107,12 @@ export class Scene {
     return map;
   }
 
-  /** 0 low, 1 medium, 2 high. */
-  setLevel(level: number) {
-    this.level = level;
+  private ratio = 1.75;
+  private pixels = Infinity;
+
+  /** 0 low, 1 medium, 2 high, with at most `ratio` pixels per CSS pixel and `pixels` in all. */
+  setLevel(level: number, ratio = [0.75, 1, 1.75][level], pixels = Infinity) {
+    this.level = level; this.ratio = ratio; this.pixels = pixels;
     this.sun.castShadow = level > 0;
     const size = level === 2 ? 2048 : 1024;
     this.sun.shadow.radius = level === 2 ? 14 : 1;
@@ -128,7 +132,7 @@ export class Scene {
   }
 
   resize() {
-    this.gl.setPixelRatio(Math.min([0.75, 1, 1.75][this.level], (devicePixelRatio || 1) * (this.level === 0 ? 0.75 : 1)));
+    this.gl.setPixelRatio(Math.min(this.ratio, (devicePixelRatio || 1) * (this.level === 0 ? this.ratio : 1), Math.sqrt(this.pixels / Math.max(1, innerWidth * innerHeight))));
     this.gl.setSize(innerWidth, innerHeight, false);
     this.finish?.resize(innerWidth, innerHeight, this.gl.getPixelRatio());
     this.camera.aspect = innerWidth / Math.max(1, innerHeight);
@@ -295,7 +299,8 @@ export class Scene {
   }
 
   private people(s: Snapshot, now: number, dt: number, dark: boolean) {
-    work(Math.min(12, 2 + dt * 150));
+    // Half a frame would already be too much of 16 ms.
+    work(3);
     const seen = new Set<number>();
     for (const p of s.players) {
       if (p.mounted) continue;
