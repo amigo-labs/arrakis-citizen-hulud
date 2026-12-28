@@ -328,6 +328,19 @@ describe("fog of war", () => {
     expect(snapshotFor(sim, hark).fx).toEqual([]);
     expect(snapshotFor(sim, fremen).fx.length).toBe(1);
   });
+  test("the hit marker belongs to the shooter, and says nothing about bodies out of sight", () => {
+    const { sim, fremen, hark, worm } = setup();
+    Object.assign(hark, { x: 1600, y: 1150, z: ground(1600, 1150) });
+    Object.assign(fremen, { x: 1660, y: 1150, z: ground(1660, 1150) });
+    const hit = (p: typeof hark) => snapshotFor(sim, p).you.hit;
+    sim.hits = [{ by: hark.id, what: 1, body: fremen }, { by: hark.id, what: 2, body: fremen }];
+    expect([hit(hark), hit(fremen), hit(worm)]).toEqual([2, 0, 0]);
+    fremen.camoUntil = 99;
+    expect(hit(hark)).toBe(0);
+    // A death is announced to everybody.
+    sim.hits.push({ by: hark.id, what: 3, body: fremen });
+    expect(hit(hark)).toBe(3);
+  });
   test("a fall is shown only to those who could see the fallen", () => {
     const { sim, fremen, hark, worm } = setup();
     Object.assign(sim.worm, { x: 1600, y: 1150 }); worm.x = 1600; worm.y = 1150;

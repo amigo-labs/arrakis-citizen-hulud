@@ -15,6 +15,8 @@ export const CALL_COLOR: Record<CallKind, string> = { look: "#ffffff", danger: "
 
 interface Marker { x: number; y: number; z: number; label: string; color: string }
 
+const HIT = { 1: { color: "#7cc7ff", size: 6, time: 0.22 }, 2: { color: "#ffffff", size: 7, time: 0.25 }, 3: { color: "#ff4a2a", size: 11, time: 0.6 } };
+
 /** Everything flat that is drawn over the 3D picture: names, markers, ripples, crosshair, vignettes. */
 export class Overlay {
   private ctx: CanvasRenderingContext2D;
@@ -48,7 +50,7 @@ export class Overlay {
       if (c.id === s.you.id && c.kind !== "look" && c.kind !== "danger") continue;
       this.marker({ x: c.x, y: c.y, z: ground(c.x, c.y) + 26, label: `${c.name}: ${t(CALLS[c.kind].label)} ·`, color: CALL_COLOR[c.kind] }, s, view, w, h);
     }
-    if (s.you.alive && s.you.faction !== "worm" && !s.you.riding) this.crosshair(s, aim, w / 2, h / 2);
+    if (s.you.alive && s.you.faction !== "worm" && !s.you.riding) { this.crosshair(s, aim, w / 2, h / 2); this.hitMark(time, w / 2, h / 2); }
     if (s.you.riding) this.balance(s, w, h);
   }
 
@@ -115,6 +117,28 @@ export class Overlay {
         ctx.beginPath(); ctx.arc(x, y, 8 + phase * (24 + r.s * 80), inward - 1, inward + 1); ctx.stroke();
       }
     }
+  }
+
+  private struck = { what: 0 as Snapshot["you"]["hit"], at: -1 };
+  /** The own shot has hit something. A kill stays on screen until its time is up. */
+  hit(what: Snapshot["you"]["hit"], time: number) {
+    if (this.struck.what === 3 && what < 3 && time - this.struck.at < HIT[3].time) return;
+    this.struck = { what, at: time };
+  }
+
+  /** Four strokes around the crosshair: blue if a shield has stopped the shot, white for a wound, red and larger for a kill. */
+  private hitMark(time: number, x: number, y: number) {
+    const { ctx, struck } = this, age = time - struck.at;
+    if (!struck.what || age > HIT[struck.what].time) return;
+    const { color, size, time: long } = HIT[struck.what], from = 7 + 4 * (age / long);
+    ctx.globalAlpha = 1 - (age / long) ** 2;
+    for (const [c, width] of [["rgba(0,0,0,.6)", 4.5], [color, 2.2]] as const) {
+      ctx.strokeStyle = c; ctx.lineWidth = width;
+      ctx.beginPath();
+      for (const [dx, dy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { ctx.moveTo(x + dx * from, y + dy * from); ctx.lineTo(x + dx * (from + size), y + dy * (from + size)); }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
   }
 
   private gap = 5;

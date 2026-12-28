@@ -3,6 +3,7 @@ import type { ClassId, Faction } from "../shared/config.ts";
 import { DT } from "../shared/config.ts";
 import { angleDiff } from "../shared/map.ts";
 import { moveBody, type Body } from "../shared/move.ts";
+import { unpack, type Names } from "../shared/wire.ts";
 import type { ClientMsg, Input, ServerMsg, Snapshot, WormView } from "../shared/protocol.ts";
 
 const STEP = DT * 1000;
@@ -206,6 +207,7 @@ const TICKET = "arrakis-seat";
 export class Connection {
   private ws: WebSocket | null = null;
   private retry = 0;
+  private names: Names = new Map();
   code = "";
   token = "";
   wish: Wish | null = null;
@@ -254,6 +256,7 @@ export class Connection {
   private dial() {
     if (this.status !== "lost") this.set("connecting");
     const ws = (this.ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/${this.code}`));
+    ws.binaryType = "arraybuffer";
     ws.onopen = () => {
       if (ws !== this.ws) return;
       this.set("open");
@@ -262,7 +265,10 @@ export class Connection {
     };
     ws.onmessage = (e) => {
       if (ws !== this.ws) return;
-      const m = JSON.parse(e.data) as ServerMsg;
+      const m = unpack(e.data, this.names);
+      // The server was replaced by a newer one that speaks differently: this page is out of date. The seat is waiting.
+      if (!m) { this.close(); setTimeout(() => location.reload(), 1500); return; }
+      if (m.t === "board") this.names = new Map(m.rows.map((r) => [r.id, r]));
       if (m.t === "joined") { this.token = m.token; this.save(); }
       if (m.t === "expired") {
         this.token = ""; this.save();

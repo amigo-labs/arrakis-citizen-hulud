@@ -172,6 +172,13 @@ export class Audio {
     this.last = null; this.steps.clear();
   }
 
+  /** Tells the ear what the own shot has done; quiet, because it may come ten times a second. */
+  hit(what: Snapshot["you"]["hit"]) {
+    if (!this.ctx || !what) return;
+    if (what === 3) this.shot("anvil", { vol: 0.3, rate: 1.5, echo: 0 }, this.near);
+    else this.shot(what === 2 ? "tek" : "spark", { vol: 0.22, rate: what === 2 ? 1.7 : 1.2, echo: 0 }, this.near);
+  }
+
   update(s: Snapshot, yaw: number) {
     if (!this.ctx) return;
     this.yaw = yaw;

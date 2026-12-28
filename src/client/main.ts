@@ -4,7 +4,7 @@ import { CALLS, emptyInput, type CallKind, type QuickAnswer, type ScoreRow, type
 import type { Key } from "../shared/text.ts";
 import { Audio } from "./sound/audio.ts";
 import { Coach } from "./coach.ts";
-import { addFeed, showBoard, showChronicle, showStats, updateHud } from "./hud.ts";
+import { addFeed, showBoard, showChronicle, showStats, updateHud, futile } from "./hud.ts";
 import { LANGUAGES, choose, known, read, setLanguage, t, translatePage } from "./lang.ts";
 import { Connection, Prediction, Timeline } from "./net.ts";
 import { Feedback, allowReports, describe, gpu, reportError, send, watchErrors } from "./report.ts";
@@ -44,6 +44,8 @@ const net = new Connection(receive, onStatus);
 let myId = 0;
 let board: ScoreRow[] = [];
 let result = "running";
+/** Until when to explain that a buried worm cannot be hurt. */
+let wastedUntil = 0;
 describe(canvas.getContext("webgl2")!, () => `${myId ? `${timeline.latest?.you.faction} ${timeline.latest?.you.cls}` : "menu"} · quality ${scene.level}`);
 const feedback = new Feedback(() => ({ faction: timeline.latest?.you.faction ?? "", result }));
 $("opinion").append(feedback.form);
@@ -304,7 +306,9 @@ function receive(m: ServerMsg) {
       scene.addFx(m.fx, now / 1000, m);
       if (m.vib) scene.setHeat(m.vib);
       audio.update(m, view.yaw); audio.play(m.fx, m);
-      updateHud(m, goals(size)); coach.update(m, now);
+      if (m.you.hit) { overlay.hit(m.you.hit, now / 1000); audio.hit(m.you.hit); }
+      if (mouse.left && futile(m, aim)) wastedUntil = now + 3000;
+      updateHud(m, goals(size), now < wastedUntil); coach.update(m, now);
       if (m.you.faction === "harkonnen" && m.tick % 4 === 0) overlay.map($<HTMLCanvasElement>("map"), m, view.yaw);
       break;
   }

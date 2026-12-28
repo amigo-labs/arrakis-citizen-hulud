@@ -249,9 +249,8 @@ export class Scene {
     this.blast.position.set(f.x, z + 12, f.y);
   }
 
-  setHeat(vib: string) {
-    const raw = atob(vib), data = this.heat.image.data as Uint8Array;
-    for (let i = 0; i < raw.length && i < data.length; i++) data[i] = raw.charCodeAt(i);
+  setHeat({ row, cells }: NonNullable<Snapshot["vib"]>) {
+    (this.heat.image.data as Uint8Array).set(cells, row * COLS);
     this.heat.needsUpdate = true;
   }
 

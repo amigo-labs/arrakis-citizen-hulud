@@ -4,7 +4,7 @@ import {
 } from "../shared/config.ts";
 import { CELL, COLS, FORTRESS, H, OUTPOST_SITES, ROWS, SIETCH, W, clamp, ground, isRock, type Vec2 } from "../shared/map.ts";
 import {
-  emptyInput, type DeviceKind, type Fx, type GameEnd, type Input, type ScoreRow, type UnitKind, type WormState,
+  emptyInput, type DeviceKind, type Fx, type GameEnd, type Input, type ScoreRow, type UnitKind, type UnitState, type WormState,
 } from "../shared/protocol.ts";
 import type { Key, Text, Value } from "../shared/text.ts";
 
@@ -36,7 +36,7 @@ export interface Player {
 
 export interface Unit {
   id: number; kind: UnitKind; x: number; y: number; angle: number;
-  hp: number; maxHp: number; state: "drop" | "harvest" | "evac" | "active" | "moving";
+  hp: number; maxHp: number; state: UnitState;
   /** Absolute height. */
   z: number;
   /** Player id of the pilot, or 0. */
@@ -97,6 +97,8 @@ export class Sim {
   storm: { x: number; y: number; r: number } | null = null;
   fx: Fx[] = [];
   feed: Text[] = [];
+  /** Whose shots have hit something in this tick, and how well (`SelfView.hit`). */
+  hits: { by: number; what: 1 | 2 | 3; body?: Player }[] = [];
   end: GameEnd | null = null;
   private nextId = 100;
   private seed: number;
@@ -267,7 +269,7 @@ export class Sim {
 
   /** Plain data for storage; raise SAVE_VERSION whenever the shape of this class changes. */
   save(): object {
-    const { inputs: _, rand: __, fx: ___, feed: ____, vibration, ...rest } = this;
+    const { inputs: _, rand: __, fx: ___, feed: ____, hits: _____, vibration, ...rest } = this;
     return { ...rest, vibration: Array.from(vibration, (v) => Math.round(v * 100) / 100) };
   }
 

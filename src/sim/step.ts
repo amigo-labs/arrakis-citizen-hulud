@@ -40,6 +40,7 @@ export function stepSim(sim: Sim, dt: number) {
   sim.tick++;
   sim.fx = [];
   sim.feed = [];
+  sim.hits = [];
 
   const decay = Math.pow(NOISE.decayPerSecond, dt);
   for (let i = 0; i < sim.vibration.length; i++) sim.vibration[i] *= decay;

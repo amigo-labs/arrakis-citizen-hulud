@@ -3,6 +3,7 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import type { MatchRecord } from "../shared/protocol.ts";
 import page from "../client/index.html";
+import { pack } from "../shared/wire.ts";
 import { api, sender, type Backend } from "./api.ts";
 import { CODE, Directory, type RoomInfo } from "./directory.ts";
 import { Reports } from "./reports.ts";
@@ -125,7 +126,7 @@ const server = Bun.serve<{ code: string; client?: Client }>({
         // A client that cannot keep up skips snapshots instead of building an ever-growing queue.
         send: (msg) => {
           if (msg.t === "snap" && ws.getBufferedAmount() > 256 * 1024) return;
-          ws.send(JSON.stringify(msg), msg.t === "snap");
+          ws.send(pack(msg));
         },
       };
       ws.data.client = client;

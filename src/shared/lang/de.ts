@@ -251,6 +251,7 @@ export const de = {
   "Riders on your back! Shake them off with A / D": "Reiter auf deinem Rücken! Schüttle sie mit A / D ab",
   "WORMSIGN — rock {0} m away": "WURMZEICHEN — Fels in {0} m",
   "WORMSIGN": "WURMZEICHEN",
+  "Under the sand nothing can hurt Shai-Hulud. Fire when it breaks the surface!": "Unter dem Sand ist Shai-Hulud unverwundbar. Feuere, sobald er auftaucht!",
   "Next deployment: {0}": "Nächster Einsatz: {0}",
   "Look here": "Schaut her",
   "Danger": "Gefahr",

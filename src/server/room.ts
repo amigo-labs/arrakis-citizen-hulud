@@ -159,6 +159,8 @@ export class Room {
   private changed() {
     const msg = this.lobby();
     for (const c of this.clients) c.send(msg);
+    // Carries the names, which snapshots leave out.
+    if (this.seats.size) this.broadcast({ t: "board", rows: this.sim.board() });
     this.onChange();
   }
 
@@ -288,7 +290,6 @@ export class Room {
   private welcome(seat: Seat, cls: ClassId) {
     const p = this.sim.player(seat.playerId)!;
     seat.client!.send({ t: "joined", id: p.id, faction: p.faction, cls, token: seat.token, name: seat.name });
-    seat.client!.send({ t: "board", rows: this.sim.board() });
     if (this.sim.end) this.sendEnd(seat.client!);
     this.savedAt = 0;
     this.changed();

@@ -28,7 +28,12 @@ function rockDistance(x: number, y: number): number {
 
 const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
-export function updateHud(s: Snapshot, goals: Goals) {
+/** Is somebody aiming at a worm that nothing can hurt right now? */
+export const futile = ({ you, worm }: Snapshot, aim: { x: number; y: number }) =>
+  !!worm && you.alive && !you.riding && you.faction !== "worm" && ["under", "telegraph", "driven"].includes(worm.state) && Math.hypot(worm.x - aim.x, worm.y - aim.y) < 75;
+
+/** `wasted`: shots have just gone into the sand above the worm. */
+export function updateHud(s: Snapshot, goals: Goals, wasted = false) {
   const { you, score } = s;
   const def = CLASSES[you.cls];
   $("clock").textContent = mmss(s.time);
@@ -69,7 +74,7 @@ export function updateHud(s: Snapshot, goals: Goals) {
       + (you.faction === "harkonnen" ? slot("Q", t("Shield"), you.shieldOff) + slot(t("Space"), t("Jetpack"), 0, you.fuel > 12) : slot(t("Shift"), t("Sand-ski"), 0, !isRock(you.x, you.y))
         + (you.satchels > 0 ? slot("G", t("Satchel ×{0}", you.satchels), 0) : you.cls === "saboteur" ? slot("G", t("Smoke Grenade"), you.smokeCd) : "")));
   }
-  $("alert").textContent = alertText(s);
+  $("alert").textContent = [alertText(s), wasted && s.you.alive ? t("Under the sand nothing can hurt Shai-Hulud. Fire when it breaks the surface!") : ""].filter(Boolean).join("\n");
   setHtml("prompt", promptText(s));
   $("map").hidden = you.faction !== "harkonnen";
 }
