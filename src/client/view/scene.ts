@@ -96,12 +96,17 @@ export class Scene {
     );
     this.scene.environment = this.reflections();
     hire();
-    this.warmup = new Warmup(this.gl, this.scene, this.camera, this.sun, () => [
-      ...(["trooper", "trapper"] as const).map((c) => new Soldier(c, CLASSES[c].faction).root),
-      ...(["harvester", "turret", "outpost", "ornithopter", "generator"] as const).map((k) => new Machine(k).root),
-      ...(["thumper", "tripwire", "charge", "quicksand", "veil", "vortex", "smoke", "satchel"] as const).map(buildDevice),
-      new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), this.worm.xray),
-    ]);
+    this.warmup = new Warmup(this.gl, this.scene, this.camera, this.sun, () => {
+      const faded = new Soldier("sandwalker", "fremen");
+      faded.fade(true);
+      return [
+        ...(["trooper", "trapper"] as const).map((c) => new Soldier(c, CLASSES[c].faction).root),
+        faded.root,
+        ...(["harvester", "turret", "outpost", "ornithopter", "generator"] as const).map((k) => new Machine(k).root),
+        ...(["thumper", "tripwire", "charge", "quicksand", "veil", "vortex", "smoke", "satchel"] as const).map(buildDevice),
+        new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), this.worm.xray),
+      ];
+    });
     this.setLevel(2);
   }
 

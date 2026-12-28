@@ -824,7 +824,8 @@ export class Soldier {
     }
   }
 
-  private fade(on: boolean) {
+  /** Camouflaged: a shimmer instead of a figure. */
+  fade(on: boolean) {
     this.faded = on;
     this.body.traverse((o) => {
       if (!(o instanceof THREE.Mesh) || o.material === FLAME) return;
