@@ -1,6 +1,7 @@
 import {
-  BALLISTICS, CLASSES, GADGET, GEAR, GENERATOR, MATCH, NOISE, ORNI, REWIND_TICKS, SHIELD, STORM, WORM, type DamageType, type Weapon,
+  BALLISTICS, CLASSES, DT, GADGET, GEAR, GENERATOR, MATCH, NOISE, ORNI, REWIND_TICKS, SHIELD, STORM, WORM, type DamageType, type Weapon,
 } from "../shared/config.ts";
+import { LAG, leap } from "../shared/burrow.ts";
 import { angleDiff, clamp, dist, ground, isRock, traceWorld, type Vec2, type Vec3 } from "../shared/map.ts";
 import { unsteady } from "../shared/move.ts";
 import type { Value } from "../shared/text.ts";
@@ -33,10 +34,15 @@ function enemyTargets(sim: Sim, owner: Player, rewind = 0): Target[] {
     }
   }
   if (wormSurfaced(sim)) {
-    for (const s of [sim.worm, ...sim.worm.trail]) {
-      const g = ground(s.x, s.y);
-      out.push({ k: "worm", x: s.x, y: s.y, r: 24, z0: g - 20, z1: g + 60 });
-    }
+    // He moves after the shots of a tick, so his newest place is already the one of the tick before.
+    const w = sim.worm, now = Math.max(0, sim.wormTrace.length - Math.max(1, rewind));
+    const path = (rewind > 0 && sim.wormTrace[now]?.path) || [w, ...w.trail];
+    let far = 0;
+    path.forEach((s, i) => {
+      if (i) far += dist(s, path[i - 1]);
+      const g = ground(s.x, s.y), lift = sim.wormTrace[Math.max(0, now - Math.round(far / LAG / DT))]?.lift ?? leap(w);
+      out.push({ k: "worm", x: s.x, y: s.y, r: 24, z0: g - 20, z1: g + Math.max(60, lift + WORM.radius[w.stage - 1]) });
+    });
   }
   return out;
 }

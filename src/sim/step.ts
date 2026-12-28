@@ -1,4 +1,5 @@
 import { MATCH, NOISE, REWIND_TICKS, SHIELD } from "../shared/config.ts";
+import { leap } from "../shared/burrow.ts";
 import { moveBody } from "../shared/move.ts";
 import { stepCombat, canSee } from "./combat.ts";
 import { stepEconomy } from "./economy.ts";
@@ -65,6 +66,9 @@ export function stepSim(sim: Sim, dt: number) {
   }
   stepCombat(sim, dt);
   stepWorm(sim, dt);
+  sim.wormTrace.push({ path: [sim.worm, ...sim.worm.trail].map(({ x, y }) => ({ x, y })), lift: leap(sim.worm) });
+  // Longer than a leap takes, because the tail repeats what the head has done.
+  if (sim.wormTrace.length > 60) sim.wormTrace.shift();
   stepEconomy(sim, dt);
 
   const harks = sim.players.filter((p) => p.faction === "harkonnen" && p.alive);

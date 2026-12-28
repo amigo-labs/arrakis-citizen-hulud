@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CLASSES, GEAR, ORNI, WORM, type ClassId } from "../../shared/config.ts";
+import { leap } from "../../shared/burrow.ts";
 import { COLS, H, ROWS, W, clamp, collideWalls, ground, isRock, nearWalls, rockDepth, traceWorld, type Vec3 } from "../../shared/map.ts";
 import type { Fx, PlayerView, Snapshot, WormView } from "../../shared/protocol.ts";
 import { Machine, buildDevice } from "./models.ts";
@@ -651,10 +652,19 @@ export class Scene {
     let best = traceWorld(from, at(far)) * far;
     // Nothing between the camera and the player may catch the ray.
     const skip = Math.hypot(from.x - s.you.x, from.y - s.you.y) + 4;
-    const bodies = [
+    const bodies: (Vec3 & { r: number; h: number })[] = [
       ...s.players.filter((p) => p.id !== s.you.id && p.faction !== s.you.faction && !p.mounted).map((p) => ({ ...p, r: 8, h: 17 })),
       ...s.units.filter((u) => u.id !== s.you.mount).map((u) => ({ ...u, z: u.kind === "ornithopter" ? u.z - 8 : u.z, r: u.kind === "harvester" || u.kind === "outpost" ? 34 : 16, h: u.kind === "outpost" ? 50 : u.kind === "ornithopter" ? 18 : 34 })),
     ];
+    // The worm as high as the rules let it be hit, or shots would meet far behind it and pass overhead.
+    const w = s.worm;
+    if (w && ["breach", "recover", "ridden"].includes(w.state) && s.you.faction !== "worm") {
+      const top = 20 + Math.max(60, leap(w) + WORM.radius[w.stage - 1]);
+      for (let i = -2; i < w.body.length; i += 2) {
+        const x = i < 0 ? w.x : w.body[i], y = i < 0 ? w.y : w.body[i + 1];
+        bodies.push({ x, y, z: ground(x, y) - 20, r: 24, h: top });
+      }
+    }
     for (const b of bodies) {
       const t = ((b.x - from.x) * d.x + (b.y - from.y) * d.y) / Math.max(1e-3, d.x * d.x + d.y * d.y);
       if (t < skip || t > best + b.r) continue;

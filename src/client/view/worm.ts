@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { HIDDEN, LAG, leap } from "../../shared/burrow.ts";
 import { WORM } from "../../shared/config.ts";
 import { ground } from "../../shared/map.ts";
 import type { WormView } from "../../shared/protocol.ts";
@@ -13,20 +14,7 @@ const RINGS = PLATE.length * SEGMENTS + 1;
 /** Horn plates around the body; every ring has its own number and offset. */
 const plates = (segment: number) => ({ count: 9 + Math.floor(noise(segment * 3.1, 1.5, 0.5) * 6), turn: noise(segment * 5.7, 8.5, 2.5) * 3 });
 const COS = Array.from({ length: SIDES }, (_, s) => Math.cos((s / SIDES) * Math.PI * 2)), SIN = COS.map((_, s) => Math.sin((s / SIDES) * Math.PI * 2));
-const HIDDEN = -75, NECK = 9, MID = new THREE.Vector3();
-
-/** Height of the head above the surface over the course of a breach: a long leap and a dive. */
-function leap(w: WormView): number {
-  switch (w.state) {
-    case "telegraph": return HIDDEN + (1 - w.t / 0.5) * 45;
-    case "breach": case "recover": {
-      const k = w.state === "breach" ? (1.1 - w.t) / 2 : (2 - w.t) / 2;
-      return -30 + Math.sin(Math.PI * Math.min(1, k * 1.08)) * (95 + w.momentum * 75);
-    }
-    case "ridden": return 5;
-    default: return HIDDEN;
-  }
-}
+const NECK = 9, MID = new THREE.Vector3();
 
 /** The head is modelled ten units wide and scaled to the radius of the worm. */
 const SCALE = 10, LIP = 8.2, MOUTH = 5.2, COMBS = 14, GAPE = 0.85;
@@ -262,7 +250,7 @@ export class WormMesh {
     if (!this.body.visible) return;
 
     const radius = WORM.radius[w.stage - 1];
-    const speed = 150;
+    
     const points: { x: number; y: number }[] = [{ x: w.x, y: w.y }];
     for (let i = 0; i < w.body.length; i += 2) {
       // The trail may begin right at the head; rings without distance between them would have no direction.
@@ -274,7 +262,7 @@ export class WormMesh {
       const x = points[a].x + (points[a + 1].x - points[a].x) * k, y = points[a].y + (points[a + 1].y - points[a].y) * k;
       if (i > 0) travelled += Math.hypot(x - this.path[i - 1].x, y - this.path[i - 1].z);
       // Each part follows the arc the head has flown a moment ago.
-      const z = own && underground ? -14 : this.liftAt(time - travelled / speed);
+      const z = own && underground ? -14 : this.liftAt(time - travelled / LAG);
       this.path[i].set(x, ground(x, y) + z, y);
     }
     // The neck stays straight behind the head and bends are rounded, or the plates would cut into each other.

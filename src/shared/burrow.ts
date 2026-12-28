@@ -99,3 +99,21 @@ function advance(w: Burrower, speed: number, fortressOpen: boolean, dt: number) 
     return;
   }
 }
+
+/** Below ground, seen from the surface. */
+export const HIDDEN = -75;
+/** Each part of the body flies the arc of the head, later by its distance over this. */
+export const LAG = 150;
+
+/** Height of the middle of the head above the sand over the course of a breach: a long leap and a dive. Drawn and hit alike. */
+export function leap(w: Pick<Burrower, "state" | "t" | "momentum">): number {
+  switch (w.state) {
+    case "telegraph": return HIDDEN + (1 - w.t / WORM.telegraph) * 45;
+    case "breach": case "recover": {
+      const k = (w.state === "breach" ? WORM.breach - w.t : WORM.breach + WORM.recover - w.t) / (WORM.breach + WORM.recover);
+      return -30 + Math.sin(Math.PI * Math.min(1, k * 1.08)) * (95 + w.momentum * 75);
+    }
+    case "ridden": return 5;
+    default: return HIDDEN;
+  }
+}
