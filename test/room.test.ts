@@ -72,12 +72,14 @@ describe("room", () => {
     room.resize(7, false);
     const a = join(room, "harkonnen"), b = join(room, "fremen"), body = room.sim.player(b.playerId)!;
     expect(a.last("lobby")).toMatchObject({ bots: false, humans: 2, free: { harkonnen: 2, fremen: 2, worm: 1 } });
-    run(400);
+    // Looked at on the way: later the worm may well pass its starting point again.
+    run(200);
+    expect(Math.hypot(room.sim.worm.x - W / 2, room.sim.worm.y - H / 2 - 100)).toBeGreaterThan(50);
+    run(200);
     const present = () => room.sim.players.filter((p) => p.alive).map((p) => p.id).sort();
     const worm = room.sim.players.find((p) => p.faction === "worm")!;
     expect(room.sim.board().map((r) => r.id).sort()).toEqual([a.playerId, b.playerId, worm.id].sort());
     for (const id of present()) expect([a.playerId, b.playerId, worm.id]).toContain(id);
-    expect(Math.hypot(room.sim.worm.x - W / 2, room.sim.worm.y - H / 2 - 100)).toBeGreaterThan(50);
 
     // A lost connection leaves the body standing for a minute, also across a restart of the server.
     room.sim.spawn(body);
