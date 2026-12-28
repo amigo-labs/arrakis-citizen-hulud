@@ -7,6 +7,7 @@ import { wormSurfaced } from "../sim/worm.ts";
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const r2 = (n: number) => Math.round(n * 100) / 100;
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** What the worm perceives: noise anywhere, movement on sand nearby, everything while its head is above ground. */
 function wormSenses(sim: Sim, p: Player): boolean {
@@ -95,10 +96,11 @@ export function snapshotFor(sim: Sim, me: Player): Snapshot {
       .map((s) => ({ x: r1(s.x), y: r1(s.y), z: r1(s.z), vx: Math.round(s.vx), vy: Math.round(s.vy), k: s.blast > 0 ? 1 : 0 })),
     fields: sim.fields.map((f) => ({ x: Math.round(f.x), y: Math.round(f.y), amount: Math.round(f.amount), r: f.r })),
     worm: seesWorm ? {
-      x: r1(w.x), y: r1(w.y), angle: r2(w.angle), state: w.state, stage: w.stage, t: worm || w.state !== "driven" ? r2(w.t) : 0,
+      x: r1(w.x), y: r1(w.y), angle: worm ? r3(w.angle) : r2(w.angle), state: w.state, stage: w.stage, // Unrounded for the worm itself, whose client counts on from here to the same tick.
+      t: worm ? w.t : w.state !== "driven" ? r2(w.t) : 0,
       // How deep it has dived is the worm's secret until it breaks the surface.
       momentum: worm || surfaced ? r2(w.momentum) : 0,
-      body: worm || surfaced ? w.trail.flatMap((s) => [Math.round(s.x), Math.round(s.y)]) : [],
+      body: worm || surfaced ? w.trail.flatMap((s) => [r1(s.x), r1(s.y)]) : [],
       surging: sim.time < w.surgeUntil,
     } : null,
     storm: sim.storm && { x: Math.round(sim.storm.x), y: Math.round(sim.storm.y), r: sim.storm.r },
@@ -121,7 +123,7 @@ export function snapshotFor(sim: Sim, me: Player): Snapshot {
     const left = (t: number) => r1(Math.max(0, t - sim.time));
     snap.wormSelf = {
       hp: Math.ceil(w.hp), maxHp: WORM.hp[w.stage - 1], momentum: r2(w.momentum),
-      breachCd: left(w.breachAt), surgeCd: left(w.surgeAt), vortexCd: left(w.vortexAt), staticCd: left(w.staticAt),
+      breachCd: r2(Math.max(0, w.breachAt - sim.time)), surgeCd: left(w.surgeAt), vortexCd: left(w.vortexAt), staticCd: left(w.staticAt),
       driven: w.state === "driven" ? r1(w.t) : 0,
     };
   }
