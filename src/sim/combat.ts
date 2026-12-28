@@ -130,9 +130,17 @@ export function damageUnit(sim: Sim, u: Unit, amount: number, by: Player | null 
 
 function hit(sim: Sim, t: Target, dmg: number, w: { type: DamageType; struct?: number }, owner: Player) {
   if (sim.time < owner.buffUntil) dmg *= 1.5;
-  if (t.k === "player") damagePlayer(sim, t.p, dmg, w.type, owner);
-  else if (t.k === "unit") damageUnit(sim, t.u, dmg * (w.struct ?? (t.u.kind === "ornithopter" || t.u.kind === "turret" ? 1 : 0.15)), owner);
-  else damageWorm(sim, dmg);
+  if (t.k === "player") {
+    const { p } = t, before = p.hp;
+    damagePlayer(sim, p, dmg, w.type, owner);
+    sim.hits.push({ by: owner.id, what: !p.alive ? 3 : p.hp < before ? 2 : 1, body: p });
+  } else if (t.k === "unit") {
+    damageUnit(sim, t.u, dmg * (w.struct ?? (t.u.kind === "ornithopter" || t.u.kind === "turret" ? 1 : 0.15)), owner);
+    sim.hits.push({ by: owner.id, what: t.u.hp > 0 ? 2 : 3 });
+  } else {
+    damageWorm(sim, dmg);
+    sim.hits.push({ by: owner.id, what: sim.worm.state === "driven" ? 3 : 2 });
+  }
 }
 
 export function explode(

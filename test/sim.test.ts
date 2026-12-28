@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BALLISTICS, CLASSES, DT, GADGET, GENERATOR, MATCH, MOVE, WORM, type ClassId } from "../src/shared/config.ts";
+import { BALLISTICS, CLASSES, DT, GADGET, GEAR, GENERATOR, MATCH, MOVE, WORM, type ClassId } from "../src/shared/config.ts";
 import { CENTER, FORTRESS, FREIGHTER, H, OUTPOST_SITES, SIETCH, W, ground, isRock, slope, traceWorld, wallBetween } from "../src/shared/map.ts";
 import { emptyInput, type Input } from "../src/shared/protocol.ts";
 import { navigate } from "../src/server/nav.ts";
@@ -38,6 +38,32 @@ describe("map", () => {
     for (let x = 5; x < W; x += 20) for (let y = 5; y < H; y += 20) { all++; if (!isRock(x, y)) sand++; }
     expect(sand / all).toBeGreaterThan(0.55);
     expect(sand / all).toBeLessThan(0.8);
+  });
+});
+
+describe("hits", () => {
+  test("the shooter learns whether a shield stopped the shot, it hurt or it killed", () => {
+    const sim = empty(), fremen = byClass(sim, "sandrider"), hark = byClass(sim, "trooper"), gun = { dmg: 5, range: 300, spread: 0, type: "kinetic" as const };
+    sim.players = [fremen, hark, wormPlayer(sim)];
+    put(fremen, SAND.x, SAND.y); put(hark, SAND.x + 40, SAND.y);
+    fremen.aim = 0; fremen.pitch = Math.atan2(hark.z + 8 - fremen.z - GEAR.eye, 40);
+    const shoot = (dmg: number) => { sim.hits = []; fireHitscan(sim, fremen, { ...gun, dmg }); return sim.hits.map((h) => h.what); };
+    hark.shieldOn = true;
+    expect(shoot(5)).toEqual([1]);
+    hark.shieldOn = false;
+    expect(shoot(5)).toEqual([2]);
+    expect(shoot(500)).toEqual([3]);
+    expect(shoot(5)).toEqual([]);
+  });
+  test("only a worm above the sand can be hit", () => {
+    const sim = empty(), hark = byClass(sim, "trooper");
+    put(hark, SAND.x, SAND.y);
+    for (const [state, hits] of [["under", 0], ["telegraph", 0], ["breach", 1], ["recover", 1]] as const) {
+      wormAt(sim, SAND.x + 60, SAND.y, state);
+      sim.hits = [];
+      explode(sim, { x: SAND.x + 60, y: SAND.y, z: ground(SAND.x + 60, SAND.y) }, 30, 5, 1, hark);
+      expect(sim.hits.length).toBe(hits);
+    }
   });
 });
 

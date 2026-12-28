@@ -1,5 +1,5 @@
 import { CLASSES, MATCH, NOISE, WORM } from "../shared/config.ts";
-import { CELL, COLS, dist, isRock } from "../shared/map.ts";
+import { CELL, COLS, ROWS, angleDiff, dist, isRock } from "../shared/map.ts";
 import type { Input, PlayerView, SelfView, Snapshot } from "../shared/protocol.ts";
 import { canSee, isCamouflaged } from "../sim/combat.ts";
 import type { Player, Sim } from "../sim/state.ts";
@@ -7,6 +7,9 @@ import { wormSurfaced } from "../sim/worm.ts";
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const r2 = (n: number) => Math.round(n * 100) / 100;
+/** The same direction between -π and π, which takes fewer bytes. */
+const turn = (a: number) => angleDiff(0, a);
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** What the worm perceives: noise anywhere, movement on sand nearby, everything while its head is above ground. */
 function wormSenses(sim: Sim, p: Player): boolean {
@@ -45,6 +48,8 @@ function self(sim: Sim, p: Player, input: Input): SelfView {
     seismic: r2(Math.min(1, sim.vibrationAt(p.x, p.y) / 14)),
     riding: p.riding, balance: r2(p.balance),
     satchels: p.satchels, smokeCd: left(p.smokeAt),
+    // A hit on somebody out of sight stays a secret, or shots into the dark would find the hidden. Every death is announced anyway.
+    hit: sim.hits.reduce<SelfView["hit"]>((best, h) => (h.by === p.id && h.what > best && (h.what === 3 || !h.body || visible(sim, p, h.body)) ? h.what : best), 0),
   };
 }
 
@@ -56,7 +61,7 @@ export function snapshotFor(sim: Sim, me: Player): Snapshot {
     if (p.faction === "worm" || !p.alive || !visible(sim, me, p)) continue;
     players.push({
       id: p.id, name: p.name, faction: p.faction, cls: p.cls,
-      x: r1(p.x), y: r1(p.y), z: r1(p.z), aim: r2(p.aim), pitch: r2(p.pitch), mounted: p.mount > 0, hp: Math.ceil(p.hp), maxHp: CLASSES[p.cls].hp,
+      x: r1(p.x), y: r1(p.y), z: r1(p.z), aim: r2(turn(p.aim)), pitch: r2(p.pitch), mounted: p.mount > 0, hp: Math.ceil(p.hp), maxHp: CLASSES[p.cls].hp,
       shield: p.shieldOn, air: p.air, ski: p.ski, camo: isCamouflaged(sim, p),
       over: sim.time < p.overUntil, marked: sim.time < p.revealedUntil, riding: p.riding, bot: p.bot,
     });
@@ -86,22 +91,23 @@ export function snapshotFor(sim: Sim, me: Player): Snapshot {
     you: self(sim, me, sim.input(me)),
     players,
     units: units.map((u) => ({
-      id: u.id, kind: u.kind, x: r1(u.x), y: r1(u.y), z: r1(u.z), angle: r2(u.angle), hp: Math.ceil(u.hp), maxHp: u.maxHp,
+      id: u.id, kind: u.kind, x: r1(u.x), y: r1(u.y), z: r1(u.z), angle: r2(turn(u.angle)), hp: Math.ceil(u.hp), maxHp: u.maxHp,
       state: u.state, timer: r1(u.timer), load: Math.round(u.load), pilot: u.pilot, alarm: sim.time - u.hitAt < 6,
     })),
-    devices: devices.map((o) => ({ id: o.id, kind: o.kind, x: r1(o.x), y: r1(o.y), r: o.r })),
+    devices: devices.map((o) => ({ id: o.id, kind: o.kind, x: r1(o.x), y: r1(o.y), r: Math.round(o.r) })),
     // A dart in flight would point an underground worm at the shooter.
     shots: worm && !surfaced ? [] : sim.shots.filter((s) => nearby(s.x, s.y, 700))
       .map((s) => ({ x: r1(s.x), y: r1(s.y), z: r1(s.z), vx: Math.round(s.vx), vy: Math.round(s.vy), k: s.blast > 0 ? 1 : 0 })),
-    fields: sim.fields.map((f) => ({ x: Math.round(f.x), y: Math.round(f.y), amount: Math.round(f.amount), r: f.r })),
+    fields: sim.fields.map((f) => ({ x: Math.round(f.x), y: Math.round(f.y), amount: Math.round(f.amount), r: Math.round(f.r) })),
     worm: seesWorm ? {
-      x: r1(w.x), y: r1(w.y), angle: r2(w.angle), state: w.state, stage: w.stage, t: worm || w.state !== "driven" ? r2(w.t) : 0,
+      x: r1(w.x), y: r1(w.y), angle: r3(turn(w.angle)), state: w.state, stage: w.stage, // Unrounded for the worm itself, whose client counts on from here to the same tick.
+      t: worm ? w.t : w.state !== "driven" ? r2(w.t) : 0,
       // How deep it has dived is the worm's secret until it breaks the surface.
       momentum: worm || surfaced ? r2(w.momentum) : 0,
-      body: worm || surfaced ? w.trail.flatMap((s) => [Math.round(s.x), Math.round(s.y)]) : [],
+      body: worm || surfaced ? w.trail.flatMap((s) => [r1(s.x), r1(s.y)]) : [],
       surging: sim.time < w.surgeUntil,
     } : null,
-    storm: sim.storm && { x: Math.round(sim.storm.x), y: Math.round(sim.storm.y), r: sim.storm.r },
+    storm: sim.storm && { x: Math.round(sim.storm.x), y: Math.round(sim.storm.y), r: Math.round(sim.storm.r) },
     salvage: sim.time >= sim.salvageAt,
     fx: fxFor(sim, me, worm && !surfaced, [...players, ...units]),
     score: {
@@ -115,13 +121,14 @@ export function snapshotFor(sim: Sim, me: Player): Snapshot {
   if (me.faction === "fremen") snap.ripples = ripples(sim, me);
   if (worm) {
     const max = NOISE.max;
-    // The heat map changes slowly; a quarter of the ticks is plenty.
-    if (sim.tick % 4 === 0) snap.vib = btoa(String.fromCharCode(...Uint8Array.from(sim.vibration, (v) => Math.round((v / max) * 255))));
+    // The heat map changes slowly, so its rows take turns: all have been sent after 8 ticks.
+    const row = (sim.tick % 8) * Math.ceil(ROWS / 8);
+    snap.vib = { row, cells: Uint8Array.from(sim.vibration.subarray(row * COLS, (row + Math.ceil(ROWS / 8)) * COLS), (v) => Math.round((v / max) * 255)) };
     snap.emitters = emitters(sim, 16);
     const left = (t: number) => r1(Math.max(0, t - sim.time));
     snap.wormSelf = {
       hp: Math.ceil(w.hp), maxHp: WORM.hp[w.stage - 1], momentum: r2(w.momentum),
-      breachCd: left(w.breachAt), surgeCd: left(w.surgeAt), vortexCd: left(w.vortexAt), staticCd: left(w.staticAt),
+      breachCd: r2(Math.max(0, w.breachAt - sim.time)), surgeCd: left(w.surgeAt), vortexCd: left(w.vortexAt), staticCd: left(w.staticAt),
       driven: w.state === "driven" ? r1(w.t) : 0,
     };
   }
@@ -140,6 +147,7 @@ function fxFor(sim: Sim, me: Player, underground: boolean, seen: { x: number; y:
     .filter((f) => f.k === "blow" || Math.hypot(f.x - me.x, f.y - me.y) < 1000)
     .map((f) => ({
       ...f, x: Math.round(f.x), y: Math.round(f.y),
+      ...(f.r === undefined ? {} : { r: r1(f.r) }),
       ...(f.z === undefined ? {} : { z: Math.round(f.z) }),
       ...(f.vx === undefined ? {} : { vx: Math.round(f.vx), vy: Math.round(f.vy!) }),
       ...(f.x2 === undefined ? {} : { x2: Math.round(f.x2), y2: Math.round(f.y2!), z2: Math.round(f.z2 ?? 0) }),

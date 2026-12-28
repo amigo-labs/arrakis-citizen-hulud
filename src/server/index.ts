@@ -3,6 +3,7 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import type { MatchRecord } from "../shared/protocol.ts";
 import page from "../client/index.html";
+import { pack } from "../shared/wire.ts";
 import { api, sender, type Backend } from "./api.ts";
 import { CODE, Directory, type RoomInfo } from "./directory.ts";
 import { Reports } from "./reports.ts";
@@ -101,12 +102,20 @@ function caller(req: Request, server: Bun.Server<unknown>): string {
   return LOCAL.test(ip) ? "" : sender(ip);
 }
 
+/** The thread that makes the models is a file of its own, which the bundler does not find through the page. */
+let smith: Promise<string> | undefined;
+async function buildSmith() {
+  const { outputs } = await Bun.build({ entrypoints: [join(import.meta.dir, "../client/view/smith.ts")], target: "browser", minify: process.env.NODE_ENV === "production" });
+  return outputs[0].text();
+}
+
 const server = Bun.serve<{ code: string; client?: Client }>({
   port,
   hostname: "0.0.0.0",
   development: process.env.NODE_ENV !== "production",
   routes: {
     "/": page,
+    "/smith.js": async () => new Response(await (smith ??= buildSmith()), { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" } }),
     "/health": () => new Response("ok"),
   },
   fetch(req, server) {
@@ -125,7 +134,7 @@ const server = Bun.serve<{ code: string; client?: Client }>({
         // A client that cannot keep up skips snapshots instead of building an ever-growing queue.
         send: (msg) => {
           if (msg.t === "snap" && ws.getBufferedAmount() > 256 * 1024) return;
-          ws.send(JSON.stringify(msg), msg.t === "snap");
+          ws.send(pack(msg));
         },
       };
       ws.data.client = client;

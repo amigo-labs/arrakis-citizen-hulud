@@ -222,6 +222,39 @@ const cache = new Map<string, THREE.BufferGeometry>();
 interface Job { key: string; steps: Generator<void, THREE.BufferGeometry>; waiting: THREE.Mesh[] }
 const jobs: Job[] = [];
 
+/** Set in the thread of `smith.ts`: gets every model that is ready. */
+export const sink: { send: ((key: string, geometry: THREE.BufferGeometry) => void) | null } = { send: null };
+function store(key: string, g: THREE.BufferGeometry) { cache.set(key, g); sink.send?.(key, g); return g; }
+
+/** A geometry on its way between threads. */
+interface Parcel { key: string; sphere: [number, number, number, number]; parts: { name: string; size: number; array: THREE.TypedArray }[] }
+export function parcel(key: string, g: THREE.BufferGeometry): Parcel {
+  const { center: c, radius } = g.boundingSphere!;
+  const parts = Object.entries(g.attributes).map(([name, a]) => ({ name, size: a.itemSize, array: a.array as THREE.TypedArray }));
+  if (g.index) parts.push({ name: "", size: 1, array: g.index.array as THREE.TypedArray });
+  return { key, sphere: [c.x, c.y, c.z, radius], parts };
+}
+export function unwrap({ sphere: [x, y, z, r], parts }: Parcel): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const { name, size, array } of parts) {
+    if (name) g.setAttribute(name, new THREE.BufferAttribute(array, size)); else g.setIndex(new THREE.BufferAttribute(array, 1));
+  }
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, y, z), r);
+  return g;
+}
+
+const inbox: Parcel[] = [];
+let smith: Worker | null = null;
+/** Starts the thread that makes the models. Where that fails, `work` makes them between the frames as before. */
+export function hire() {
+  const quit = () => { smith?.terminate(); smith = null; };
+  try {
+    smith = new Worker("/smith.js", { type: "module" });
+    smith.onmessage = (e: MessageEvent<Parcel | null>) => { if (e.data) inbox.push(e.data); else quit(); };
+    smith.onerror = quit;
+  } catch { quit(); }
+}
+
 function complete(steps: Generator<void, THREE.BufferGeometry>) { let r = steps.next(); while (!r.done) r = steps.next(); return r.value; }
 
 /** Geometry for a mesh; fine sculptures are only ordered here and `work` delivers them. */
@@ -233,7 +266,7 @@ function bake(name: string, build: (k: Kit) => void, coarse: boolean, to: THREE.
   if (!job) {
     const k = new Kit(coarse);
     build(k);
-    if (coarse || !k.heavy) { cache.set(key, (g = complete(k.finish()))); return g; }
+    if (coarse || !k.heavy) { return store(key, complete(k.finish())); }
     // The latest order comes first: it is what the player is looking at.
     jobs.unshift((job = { key, steps: k.finish(), waiting: [] }));
   }
@@ -243,11 +276,19 @@ function bake(name: string, build: (k: Kit) => void, coarse: boolean, to: THREE.
 
 /** Spends up to `ms` milliseconds on models in the making; returns whether some are left. */
 export function work(ms: number): boolean {
+  // Few at a time, because each one still has to travel to the graphics card.
+  for (let i = 0; i < 3 && inbox.length; i++) {
+    const p = inbox.shift()!, at = jobs.findIndex((j) => j.key === p.key);
+    if (cache.has(p.key)) continue;
+    const g = store(p.key, unwrap(p));
+    if (at >= 0) for (const m of jobs.splice(at, 1)[0].waiting) if (!m.userData.coarse) m.geometry = g;
+  }
+  if (smith || inbox.length) return true;
   const end = performance.now() + ms;
   while (jobs.length && performance.now() < end) {
     const job = jobs[0], r = job.steps.next();
     if (!r.done) continue;
-    cache.set(job.key, r.value);
+    store(job.key, r.value);
     jobs.shift();
     for (const m of job.waiting) if (!m.userData.coarse) m.geometry = r.value;
   }

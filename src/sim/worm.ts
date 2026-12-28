@@ -1,5 +1,6 @@
+import { crawl, steerWorm } from "../shared/burrow.ts";
 import { CRAWL, MATCH, WORM } from "../shared/config.ts";
-import { FORTRESS, H, W, angleDiff, clamp, dist, ground, isRock, nearest } from "../shared/map.ts";
+import { FORTRESS, angleDiff, clamp, dist, ground, isRock } from "../shared/map.ts";
 import { breakShield, damagePlayer, damageUnit, kill } from "./combat.ts";
 import type { Key } from "../shared/text.ts";
 import { who, type Player, type Sim } from "./state.ts";
@@ -136,57 +137,6 @@ function bite(sim: Sim) {
   grow(sim);
 }
 
-/** Heading offsets to try, nearest first. */
-const SLIDE = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.1, -2.1, 2.6, -2.6, Math.PI];
-
-function advance(sim: Sim, speed: number, dt: number) {
-  const w = sim.worm;
-  const fortressOpen = w.riders.length === 2 && w.rideTime >= MATCH.rideToWin;
-  if (isRock(w.x, w.y) && !fortressOpen) {
-    // A ride onto the fortress rock was broken off: the worm grinds its way back to the sand.
-    const out = nearest("sand", w.x, w.y, 700);
-    const d = out ? dist(w, out) : 0;
-    if (!out || d < 1) return;
-    const v = Math.min(d, speed * dt);
-    w.angle = Math.atan2(out.y - w.y, out.x - w.x);
-    w.x += ((out.x - w.x) / d) * v; w.y += ((out.y - w.y) / d) * v;
-    return;
-  }
-  const blocked = (x: number, y: number) =>
-    x < 20 || y < 20 || x > W - 20 || y > H - 20 || (isRock(x, y) && !(fortressOpen && dist({ x, y }, FORTRESS) < 560));
-  // Slide along rock: take the free direction closest to the heading. The way back is always
-  // free, so the worm can never wedge itself.
-  const nose = 22;
-  for (const o of SLIDE) {
-    const a = w.angle + o;
-    const v = speed * dt * (o === 0 ? 1 : 0.6);
-    const cx = Math.cos(a), cy = Math.sin(a);
-    if (blocked(w.x + cx * v, w.y + cy * v) || blocked(w.x + cx * (v + nose), w.y + cy * (v + nose))) continue;
-    w.x += cx * v; w.y += cy * v;
-    w.angle += clamp(o, -5 * dt, 5 * dt);
-    return;
-  }
-}
-
-function stepTrail(sim: Sim) {
-  const w = sim.worm;
-  const n = 6 + w.stage * 6;
-  const gap = WORM.length[w.stage - 1] / n;
-  while (w.trail.length < n) {
-    const last = w.trail[w.trail.length - 1] ?? w;
-    w.trail.push({ x: last.x - Math.cos(w.angle) * 0.1, y: last.y - Math.sin(w.angle) * 0.1 });
-  }
-  let prev: { x: number; y: number } = w;
-  for (const s of w.trail) {
-    const d = dist(prev, s);
-    if (d > gap) {
-      s.x = prev.x + ((s.x - prev.x) / d) * gap;
-      s.y = prev.y + ((s.y - prev.y) / d) * gap;
-    }
-    prev = s;
-  }
-}
-
 function stepRide(sim: Sim, dt: number, struggle: number) {
   const w = sim.worm;
   for (const id of [...w.riders]) {
@@ -277,71 +227,22 @@ export function stepWorm(sim: Sim, dt: number) {
     if (sim.end) return;
   }
 
-  // Steering: A/D if pressed, otherwise towards the cursor.
-  const steer = Math.abs(input.mx) > 0.1
-    ? clamp(input.mx, -1, 1)
-    : clamp(angleDiff(w.angle, input.aim) * 3, -1, 1);
-  const controlled = w.state !== "breach" && !(w.state === "ridden" && w.riders.length === 2);
-  if (controlled) w.angle += steer * WORM.turn[w.stage - 1] * dt;
-
-  if (w.state === "under") {
-    const thumper = sim.devices.filter((d) => d.kind === "thumper" && dist(d, w) < WORM.thumperRange)
-      .sort((a, b) => dist(a, w) - dist(b, w))[0];
-    if (thumper && dist(thumper, w) > 30) {
-      const pull = clamp(angleDiff(w.angle, Math.atan2(thumper.y - w.y, thumper.x - w.x)), -1, 1);
-      w.angle += pull * WORM.thumperPull * dt;
-    }
-  }
-
-  let speed = WORM.speed;
-  switch (w.state) {
-    case "under": {
-      const diving = input.jump;
-      w.momentum = clamp(w.momentum + (diving ? 0.4 : -0.08) * dt, 0, 1);
-      if (diving) speed = WORM.diveSpeed;
-      else if (input.my > 0.5) speed *= 0.5;
-      w.hp = Math.min(WORM.hp[w.stage - 1], w.hp + 12 * dt);
-      if (input.fire && sim.time >= w.breachAt && !isRock(w.x, w.y)) {
-        w.state = "telegraph";
-        w.t = WORM.telegraph;
-        sim.fx.push({ k: "telegraph", x: w.x, y: w.y, r: mawRadius(sim) });
-      } else if (input.alt && sim.time >= w.surgeAt) {
-        w.surgeUntil = sim.time + WORM.surgeTime;
-        w.surgeAt = sim.time + WORM.surgeCd;
-        sim.fx.push({ k: "surge", x: w.x, y: w.y, r: WORM.surgeRadius });
-      } else if (input.ability && w.stage === 3 && sim.time >= w.vortexAt) {
-        w.vortexAt = sim.time + WORM.vortexCd;
-        sim.addDevice("vortex", w.x, w.y, WORM.vortexRadius, WORM.vortexTime, pl.id);
-      }
-      break;
-    }
-    case "telegraph":
-      speed = WORM.telegraphSpeed;
-      if (w.t <= 0) {
-        w.state = "breach";
-        w.t = WORM.breach;
-        bite(sim);
-      }
-      break;
-    case "breach":
-      speed = WORM.breachSpeed * 0.4;
-      if (w.t <= 0) { w.state = "recover"; w.t = WORM.recover; w.momentum = 0; }
-      break;
-    case "recover":
-      speed = 110;
-      if (w.t <= 0) { w.state = "under"; w.breachAt = sim.time + WORM.breachCd; }
-      break;
-    case "driven":
-      if (w.t <= 0) { w.state = "under"; w.breachAt = sim.time + 1; }
-      break;
-    case "ridden":
-      speed = w.riders.length === 2 ? WORM.riddenSpeed : 100;
-      break;
+  const under = w.state === "under";
+  const { speed, event } = steerWorm(w, input, sim.time, sim.devices.filter((d) => d.kind === "thumper"), w.riders.length, dt);
+  if (under) w.hp = Math.min(WORM.hp[w.stage - 1], w.hp + 12 * dt);
+  if (event === "telegraph") sim.fx.push({ k: "telegraph", x: w.x, y: w.y, r: mawRadius(sim) });
+  else if (event === "bite") bite(sim);
+  else if (under && input.alt && sim.time >= w.surgeAt) {
+    w.surgeUntil = sim.time + WORM.surgeTime;
+    w.surgeAt = sim.time + WORM.surgeCd;
+    sim.fx.push({ k: "surge", x: w.x, y: w.y, r: WORM.surgeRadius });
+  } else if (under && input.ability && w.stage === 3 && sim.time >= w.vortexAt) {
+    w.vortexAt = sim.time + WORM.vortexCd;
+    sim.addDevice("vortex", w.x, w.y, WORM.vortexRadius, WORM.vortexTime, pl.id);
   }
   if (sim.time < w.surgeUntil) stepSurge(sim, dt);
   stepVortex(sim, dt);
-  advance(sim, speed, dt);
-  stepTrail(sim);
+  crawl(w, speed, w.riders.length === 2 && w.rideTime >= MATCH.rideToWin, dt);
 
   pl.x = w.x; pl.y = w.y; pl.z = ground(w.x, w.y); pl.aim = w.angle; pl.hp = w.hp;
   w.riders.forEach((id, i) => {

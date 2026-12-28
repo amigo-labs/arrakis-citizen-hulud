@@ -54,10 +54,11 @@ export interface PlayerView {
   bot: boolean;
 }
 
+export type UnitState = "drop" | "harvest" | "evac" | "active" | "moving";
 export type UnitKind = "harvester" | "turret" | "outpost" | "ornithopter" | "generator";
 export interface UnitView {
   id: number; kind: UnitKind; x: number; y: number; z: number; angle: number; hp: number; maxHp: number;
-  state: string; timer: number; load: number; pilot: number;
+  state: UnitState; timer: number; load: number; pilot: number;
   /** Took damage within the last seconds. */
   alarm: boolean;
 }
@@ -102,6 +103,8 @@ export interface SelfView {
   seismic: number;
   riding: boolean; balance: number;
   satchels: number; smokeCd: number;
+  /** What the own shots have done in this tick: nothing, stopped by a shield, hurt, or killed somebody. */
+  hit: 0 | 1 | 2 | 3;
 }
 
 export interface Snapshot {
@@ -127,8 +130,8 @@ export interface Snapshot {
   };
   /** Bearings and strength of nearby vibrations; replaces the minimap for Fremen. */
   ripples?: { a: number; s: number }[];
-  /** Worm only: base64 of the 80x50 uint8 vibration field and the 16 strongest emitters. */
-  vib?: string;
+  /** Worm only: some rows of the vibration field, whose turn it is, and the 16 strongest emitters. */
+  vib?: { row: number; cells: Uint8Array };
   emitters?: { x: number; y: number; s: number }[];
   wormSelf?: {
     hp: number; maxHp: number; momentum: number;

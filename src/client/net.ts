@@ -1,13 +1,77 @@
+import { crawl, steerWorm, type Burrower } from "../shared/burrow.ts";
 import type { ClassId, Faction } from "../shared/config.ts";
 import { DT } from "../shared/config.ts";
 import { angleDiff } from "../shared/map.ts";
 import { moveBody, type Body } from "../shared/move.ts";
-import type { ClientMsg, Input, ServerMsg, Snapshot } from "../shared/protocol.ts";
+import { unpack, type Names } from "../shared/wire.ts";
+import type { ClientMsg, Input, ServerMsg, Snapshot, WormView } from "../shared/protocol.ts";
 
 const STEP = DT * 1000;
 /** Others are shown this many ticks in the past, which hides network jitter. */
 const DELAY = 2;
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+
+type Pose = Pick<WormView, "x" | "y" | "angle" | "body">;
+const pose = (w: Burrower): Pose => ({ x: w.x, y: w.y, angle: w.angle, body: w.trail.flatMap((s) => [s.x, s.y]) });
+
+/** The same for the worm: without it, every turn would show only after the way to the server and back. */
+class WormPrediction {
+  private worm: (Burrower & { now: number }) | null = null;
+  private before: Pose | null = null;
+  private error = { x: 0, y: 0, angle: 0 };
+  private pending: Input[] = [];
+  private thumpers: { x: number; y: number }[] = [];
+  private steppedAt = 0;
+
+  clear() { this.worm = this.before = null; this.pending = []; }
+
+  private advance(input: Input) {
+    const w = this.worm!;
+    this.before = pose(w);
+    w.now += DT;
+    w.t = Math.max(0, w.t - DT);
+    crawl(w, steerWorm(w, input, w.now, this.thumpers, 0, DT).speed, false, DT);
+  }
+
+  reconcile(s: Snapshot) {
+    const w = s.worm;
+    // Riders have a say in where a ridden worm goes, so that is left to the server.
+    if (!w || w.state === "ridden") return this.clear();
+    const shown = this.worm && pose(this.worm);
+    this.pending = this.pending.filter((i) => i.seq > s.you.ack).slice(-20);
+    this.thumpers = s.devices.filter((d) => d.kind === "thumper");
+    this.worm = {
+      x: s.you.x, y: s.you.y, angle: w.angle, state: w.state, t: w.t, momentum: w.momentum, stage: w.stage,
+      now: 0, breachAt: s.wormSelf?.breachCd ?? 0, trail: w.body.flatMap((x, i) => (i % 2 ? [] : [{ x, y: w.body[i + 1] }])),
+    };
+    this.before = pose(this.worm);
+    for (const i of this.pending) this.advance(i);
+    const e = this.error, b = this.worm;
+    if (shown) { e.x += shown.x - b.x; e.y += shown.y - b.y; e.angle += angleDiff(b.angle, shown.angle); }
+    if (!shown || Math.hypot(e.x, e.y) > 90) this.error = { x: 0, y: 0, angle: 0 };
+  }
+
+  step(input: Input, now: number) {
+    this.steppedAt = now;
+    if (!this.worm) return;
+    this.pending.push({ ...input });
+    this.advance(input);
+  }
+
+  apply(s: Snapshot, now: number, dt: number) {
+    if (!this.worm || !this.before || !s.worm) return;
+    const e = this.error, fade = Math.exp(-12 * dt);
+    e.x *= fade; e.y *= fade; e.angle *= fade;
+    const k = Math.max(0, Math.min(1, (now - this.steppedAt) / STEP)), a = this.before, w = this.worm, b = pose(w);
+    const x = lerp(a.x, b.x, k) + e.x, y = lerp(a.y, b.y, k) + e.y;
+    s.worm = {
+      ...s.worm, x, y, angle: a.angle + angleDiff(a.angle, b.angle) * k + e.angle,
+      state: w.state, t: Math.max(0, w.t - k * DT), momentum: w.momentum,
+      body: b.body.map((v, i) => lerp(a.body[i] ?? v, v, k) + (i % 2 ? e.y : e.x)),
+    };
+    s.you.x = x; s.you.y = y;
+  }
+}
 
 /** Runs our own movement ahead of the server and folds its answers back in. */
 export class Prediction {
@@ -17,14 +81,16 @@ export class Prediction {
   private error = { x: 0, y: 0, z: 0 };
   private pending: Input[] = [];
   private steppedAt = 0;
+  private worm = new WormPrediction();
 
-  clear() { this.body = null; this.pending = []; }
+  clear() { this.body = null; this.pending = []; this.worm.clear(); }
 
   private active(s: Snapshot) {
     return s.you.faction !== "worm" && s.you.alive && !s.you.riding && !s.you.mount;
   }
 
   reconcile(s: Snapshot) {
+    if (s.you.faction === "worm") return this.worm.reconcile(s);
     if (!this.active(s)) return this.clear();
     const { you } = s, shown = this.body && { x: this.body.x, y: this.body.y, z: this.body.z };
     this.pending = this.pending.filter((i) => i.seq > you.ack).slice(-20);
@@ -43,6 +109,7 @@ export class Prediction {
 
   step(input: Input, now: number) {
     this.steppedAt = now;
+    this.worm.step(input, now);
     if (!this.body) return;
     this.pending.push({ ...input });
     this.before = { x: this.body.x, y: this.body.y, z: this.body.z };
@@ -50,6 +117,7 @@ export class Prediction {
   }
 
   apply(s: Snapshot, now: number, dt: number) {
+    if (s.you.faction === "worm") return this.worm.apply(s, now, dt);
     if (!this.body || !this.active(s)) return;
     const fade = Math.exp(-12 * dt);
     this.error.x *= fade; this.error.y *= fade; this.error.z *= fade;
@@ -139,6 +207,7 @@ const TICKET = "arrakis-seat";
 export class Connection {
   private ws: WebSocket | null = null;
   private retry = 0;
+  private names: Names = new Map();
   code = "";
   token = "";
   wish: Wish | null = null;
@@ -187,6 +256,7 @@ export class Connection {
   private dial() {
     if (this.status !== "lost") this.set("connecting");
     const ws = (this.ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/${this.code}`));
+    ws.binaryType = "arraybuffer";
     ws.onopen = () => {
       if (ws !== this.ws) return;
       this.set("open");
@@ -195,7 +265,10 @@ export class Connection {
     };
     ws.onmessage = (e) => {
       if (ws !== this.ws) return;
-      const m = JSON.parse(e.data) as ServerMsg;
+      const m = unpack(e.data, this.names);
+      // The server was replaced by a newer one that speaks differently: this page is out of date. The seat is waiting.
+      if (!m) { this.close(); setTimeout(() => location.reload(), 1500); return; }
+      if (m.t === "board") this.names = new Map(m.rows.map((r) => [r.id, r]));
       if (m.t === "joined") { this.token = m.token; this.save(); }
       if (m.t === "expired") {
         this.token = ""; this.save();

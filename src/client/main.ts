@@ -4,7 +4,8 @@ import { CALLS, emptyInput, type CallKind, type QuickAnswer, type ScoreRow, type
 import type { Key } from "../shared/text.ts";
 import { Audio } from "./sound/audio.ts";
 import { Coach } from "./coach.ts";
-import { addFeed, showBoard, showChronicle, showStats, updateHud } from "./hud.ts";
+import { Pace, STAGES } from "./pace.ts";
+import { addFeed, showBoard, showChronicle, showStats, updateHud, futile } from "./hud.ts";
 import { LANGUAGES, choose, known, read, setLanguage, t, translatePage } from "./lang.ts";
 import { Connection, Prediction, Timeline } from "./net.ts";
 import { Feedback, allowReports, describe, gpu, reportError, send, watchErrors } from "./report.ts";
@@ -43,6 +44,8 @@ const net = new Connection(receive, onStatus);
 
 let myId = 0;
 let board: ScoreRow[] = [];
+/** Until when to explain that a buried worm cannot be hurt. */
+let wastedUntil = 0;
 let result = "running";
 describe(canvas.getContext("webgl2")!, () => `${myId ? `${timeline.latest?.you.faction} ${timeline.latest?.you.cls}` : "menu"} · quality ${scene.level}`);
 const feedback = new Feedback(() => ({ faction: timeline.latest?.you.faction ?? "", result }));
@@ -304,7 +307,9 @@ function receive(m: ServerMsg) {
       scene.addFx(m.fx, now / 1000, m);
       if (m.vib) scene.setHeat(m.vib);
       audio.update(m, view.yaw); audio.play(m.fx, m);
-      updateHud(m, goals(size)); coach.update(m, now);
+      if (m.you.hit) { overlay.hit(m.you.hit, now / 1000); audio.hit(m.you.hit); }
+      if (mouse.left && futile(m, aim)) wastedUntil = now + 3000;
+      updateHud(m, goals(size), now < wastedUntil); coach.update(m, now);
       if (m.you.faction === "harkonnen" && m.tick % 4 === 0) overlay.map($<HTMLCanvasElement>("map"), m, view.yaw);
       break;
   }
@@ -314,7 +319,14 @@ function receive(m: ServerMsg) {
 let sensitivity = Number(store.get("sens", "1")) || 1;
 let quality = store.get("quality", "auto");
 audio.volume = clamp(Number(store.get("volume", "0.7")), 0, 1);
-scene.setLevel(quality === "auto" ? 2 : clamp(Number(quality) || 0, 0, 2));
+let pace = new Pace(devicePixelRatio || 1);
+/** The chosen quality stays as it is; the automatic one also saves pixels on very large screens. */
+function picture() {
+  if (quality !== "auto") return scene.setLevel(clamp(Number(quality) || 0, 0, 2));
+  const { level, ratio } = STAGES[pace.stage];
+  scene.setLevel(level, ratio, 3.7e6);
+}
+picture();
 $<HTMLInputElement>("sens").value = String(sensitivity);
 $<HTMLInputElement>("volume").value = String(audio.volume);
 audio.music = clamp(Number(store.get("music", "0.8")), 0, 1);
@@ -329,7 +341,8 @@ $("volume").oninput = (e) => { audio.volume = Number((e.target as HTMLInputEleme
 $("quality").onchange = (e) => {
   quality = (e.target as HTMLSelectElement).value;
   store.set("quality", quality);
-  scene.setLevel(quality === "auto" ? 2 : Number(quality));
+  pace = new Pace(devicePixelRatio || 1);
+  picture();
 };
 const reports = $<HTMLInputElement>("reports");
 reports.checked = store.get("reports", "0") === "1";
@@ -461,7 +474,7 @@ setInterval(() => pump(performance.now()), 25);
 let shown: Snapshot | null = null;
 let before = performance.now();
 let played = 0, rate = 0;
-let slow = 0, frames = 0, since = performance.now();
+let frames = 0, since = performance.now();
 
 function frame() {
   requestAnimationFrame(frame);
@@ -478,19 +491,17 @@ function frame() {
   adapt(now);
 }
 
-/** Automatic graphics: step down after several seconds below 40 frames per second. */
+/** Automatic graphics aim for 60 frames per second, and one sample per visit tells which machines struggle. */
 function adapt(now: number) {
+  if (document.hidden) { frames = 0; since = now; pace.pause(now); return; }
   frames++;
-  if (now - since < 2000) return;
-  const fps = (frames * 1000) / (now - since);
-  frames = 0; since = now;
-  // One sample per visit, taken after a minute of play, tells which machines struggle.
-  if (!document.hidden && ++played === 30) send({ kind: "frames", gpu: gpu(), fps: Math.round(rate / 29), level: scene.level });
-  else if (!document.hidden) rate += fps;
-  slow = fps < 40 && !document.hidden ? slow + 1 : 0;
-  if (quality !== "auto" || slow < 2 || scene.level === 0) return;
-  slow = 0;
-  scene.setLevel(scene.level - 1);
+  if (now - since >= 1000) {
+    // Taken after a minute of play.
+    if (++played === 60) send({ kind: "frames", gpu: gpu(), fps: Math.round(rate / 59), level: scene.level });
+    else rate += (frames * 1000) / (now - since);
+    frames = 0; since = now;
+  }
+  if (quality === "auto" && pace.frame(now)) picture();
 }
 
 $<HTMLInputElement>("name").value = store.get("name", "");

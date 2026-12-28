@@ -72,12 +72,14 @@ describe("room", () => {
     room.resize(7, false);
     const a = join(room, "harkonnen"), b = join(room, "fremen"), body = room.sim.player(b.playerId)!;
     expect(a.last("lobby")).toMatchObject({ bots: false, humans: 2, free: { harkonnen: 2, fremen: 2, worm: 1 } });
-    run(400);
+    // Looked at on the way: later the worm may well pass its starting point again.
+    run(200);
+    expect(Math.hypot(room.sim.worm.x - W / 2, room.sim.worm.y - H / 2 - 100)).toBeGreaterThan(50);
+    run(200);
     const present = () => room.sim.players.filter((p) => p.alive).map((p) => p.id).sort();
     const worm = room.sim.players.find((p) => p.faction === "worm")!;
     expect(room.sim.board().map((r) => r.id).sort()).toEqual([a.playerId, b.playerId, worm.id].sort());
     for (const id of present()) expect([a.playerId, b.playerId, worm.id]).toContain(id);
-    expect(Math.hypot(room.sim.worm.x - W / 2, room.sim.worm.y - H / 2 - 100)).toBeGreaterThan(50);
 
     // A lost connection leaves the body standing for a minute, also across a restart of the server.
     room.sim.spawn(body);
@@ -325,6 +327,19 @@ describe("fog of war", () => {
     sim.fx = [{ k: "heal", x: fremen.x, y: fremen.y }];
     expect(snapshotFor(sim, hark).fx).toEqual([]);
     expect(snapshotFor(sim, fremen).fx.length).toBe(1);
+  });
+  test("the hit marker belongs to the shooter, and says nothing about bodies out of sight", () => {
+    const { sim, fremen, hark, worm } = setup();
+    Object.assign(hark, { x: 1600, y: 1150, z: ground(1600, 1150) });
+    Object.assign(fremen, { x: 1660, y: 1150, z: ground(1660, 1150) });
+    const hit = (p: typeof hark) => snapshotFor(sim, p).you.hit;
+    sim.hits = [{ by: hark.id, what: 1, body: fremen }, { by: hark.id, what: 2, body: fremen }];
+    expect([hit(hark), hit(fremen), hit(worm)]).toEqual([2, 0, 0]);
+    fremen.camoUntil = 99;
+    expect(hit(hark)).toBe(0);
+    // A death is announced to everybody.
+    sim.hits.push({ by: hark.id, what: 3, body: fremen });
+    expect(hit(hark)).toBe(3);
   });
   test("a fall is shown only to those who could see the fallen", () => {
     const { sim, fremen, hark, worm } = setup();

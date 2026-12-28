@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Faction } from "../shared/config.ts";
 import type { MatchRecord, QuickAnswer, Report, Stats } from "../shared/protocol.ts";
+import { pack } from "../shared/wire.ts";
 import { Allowance, type Usage } from "./allowance.ts";
 import { api, json, sender, type Backend } from "./api.ts";
 import { CODE, Directory, type RoomInfo } from "./directory.ts";
@@ -82,7 +83,7 @@ export class RoomObject extends DurableObject<Env> {
     ws.accept();
     const client: Client = {
       playerId: 0, name: "", token: "",
-      send: (msg) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); },
+      send: (msg) => { if (ws.readyState === WebSocket.OPEN) ws.send(pack(msg)); },
     };
     ws.addEventListener("message", (e) => {
       this.messages++;
