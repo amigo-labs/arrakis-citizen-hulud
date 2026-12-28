@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { MatchRecord, Report } from "../shared/protocol.ts";
 import { sender, type Backend } from "./api.ts";
 import { CODE, Directory, type RoomInfo } from "./directory.ts";
+import { openIssue, type Tracker } from "./issues.ts";
 import type { Operator } from "./legal.ts";
 import { Reports } from "./reports.ts";
 import { Room, drive, type Client } from "./room.ts";
@@ -25,7 +26,7 @@ export const roomCode = (url: string) => /^\/ws\/([A-Z]+)$/.exec(new URL(url, "h
 /** Who runs this server, and what somebody who plays on the same computer has to tell friends. */
 export function operator(url: string, port: number): Operator {
   const lan = ["localhost", "127.0.0.1"].includes(new URL(url).hostname) ? lanAddresses()[0] : undefined;
-  return { imprint: process.env.IMPRINT, host: "own", forwards: !!process.env.REPORT_TO, lan: lan && `http://${lan}:${port}` };
+  return { imprint: process.env.IMPRINT, host: "own", forwards: !!process.env.REPORT_TO, issues: !!process.env.GITHUB_TOKEN, lan: lan && `http://${lan}:${port}` };
 }
 
 export interface House {
@@ -38,7 +39,7 @@ export interface House {
 }
 
 /** All rooms, statistics and files of a server of one's own; index.ts (Bun) and local.ts (Node, desktop program) put the network around it. */
-export async function openHouse({ dataDir, maxRooms = 20, reportTo }: { dataDir: string; maxRooms?: number; reportTo?: string }): Promise<House> {
+export async function openHouse({ dataDir, maxRooms = 20, reportTo, tracker = {} }: { dataDir: string; maxRooms?: number; reportTo?: string; tracker?: Tracker }): Promise<House> {
   const log = join(dataDir, "matches.jsonl");
   const reportFile = join(dataDir, "reports.json"), roomFile = join(dataDir, "rooms.json");
 
@@ -61,6 +62,13 @@ export async function openHouse({ dataDir, maxRooms = 20, reportTo }: { dataDir:
       .catch((e) => console.error("Could not save the reports:", e.message));
   }
 
+  function take(r: Report, by: string) {
+    if (!reports.add(r, by)) return false;
+    saveReports();
+    openIssue(reports, r, tracker).then((changed) => { if (changed) saveReports(); });
+    return true;
+  }
+
   function roomFor(code: string, size?: number, bots?: boolean) {
     let r = rooms.get(code);
     if (!r) {
@@ -73,8 +81,7 @@ export async function openHouse({ dataDir, maxRooms = 20, reportTo }: { dataDir:
       };
       room.onError = (e) => {
         console.error("Tick failed:", e);
-        reports.add({ kind: "error", message: `Server: ${e}`.slice(0, 300), detail: String((e as Error)?.stack ?? "").slice(0, 2000) }, "");
-        saveReports();
+        take({ kind: "error", message: `Server: ${e}`.slice(0, 300), detail: String((e as Error)?.stack ?? "").slice(0, 2000) }, "");
       };
       r = { room, wake: drive(room) };
       rooms.set(code, r);
@@ -117,8 +124,8 @@ export async function openHouse({ dataDir, maxRooms = 20, reportTo }: { dataDir:
     create: (by, size, bots) => directory.create(false, by, size, bots),
     quick: (faction, by, fresh) => directory.quick(faction, by, fresh),
     report: (r, by) => {
-      const ok = reports.add(r, by);
-      if (ok) { saveReports(); if (reportTo) forward(reportTo, r); }
+      const ok = take(r, by);
+      if (ok && reportTo) forward(reportTo, r);
       return ok;
     },
     reports: () => reports.data,

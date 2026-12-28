@@ -6,7 +6,8 @@ import { callerOf, lanAddresses, openHouse, operator, roomCode } from "./house.t
 import type { Client } from "./room.ts";
 
 const port = Number(process.env.PORT ?? 3000);
-const house = await openHouse({ dataDir: process.env.DATA_DIR ?? "data", maxRooms: Number(process.env.MAX_ROOMS ?? 20), reportTo: process.env.REPORT_TO });
+const house = await openHouse({ dataDir: process.env.DATA_DIR ?? "data", maxRooms: Number(process.env.MAX_ROOMS ?? 20), reportTo: process.env.REPORT_TO,
+  tracker: { token: process.env.GITHUB_TOKEN, repo: process.env.ISSUES_REPO } });
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, async () => { await house.close(); process.exit(0); });
 

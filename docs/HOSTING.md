@@ -32,6 +32,8 @@ Players open `http://<address of the server>:3000` in the browser, or press F10 
 | `DATA_DIR` | `data` | finished matches and beta reports without names, and running matches while the server restarts |
 | `ADMIN_KEY` | | opens the beta reports, see below |
 | `IMPRINT` | | who runs the server, see below |
+| `GITHUB_TOKEN` | | opens issues from bug reports, see below |
+| `ISSUES_REPO` | `amigo-labs/arrakis-citizen-hulud` | where `GITHUB_TOKEN` opens them |
 | `REPORT_TO` | | also passes feedback and bug reports on to another server, for example `https://arrakis.amigo-labs.dev` to help the developers; the privacy notice then says so. The desktop program does this |
 | `TRUST_PROXY` | | `1` behind a reverse proxy that sets `X-Forwarded-For`; needed for limits per person |
 
@@ -64,6 +66,13 @@ once per visit, five at most, with the last 30 seconds in numbers, and one frame
 Nothing contains names, and feedback and reports are deleted after 180 days. Everything is listed at `/api/reports`, which asks for a user name
 (anything) and the admin key as password. Without a key the page stays closed. On Cloudflare, set the key as a
 **secret** named `ADMIN_KEY` in the Worker's settings, or run `bunx wrangler secret put ADMIN_KEY`.
+
+**Issues at GitHub:** with a **secret** `GITHUB_TOKEN`, set like the admin key, the server opens an issue the first time it
+hears of a problem, five per day at most. Use a [fine-grained token](https://github.com/settings/personal-access-tokens/new)
+that may access only this repository, with *Issues: Read and write* and nothing else. Issues in a public repository are
+public, so they contain only the message, the place in the code, the version, the graphics card, side, class and quality.
+The last 30 seconds and feedback stay at `/api/reports`. The privacy notice mentions the issues while a token is set. Later
+reports of the same problem only count up there, also after the issue has been closed.
 
 ## Imprint and privacy notice
 

@@ -4,13 +4,18 @@ import { KEEP_DAYS } from "./legal.ts";
 /** What beta testers send, collected without names or addresses. */
 export interface ReportData {
   feedback: { at: string; fun: number; fair: number; text: string; faction: string; result: string }[];
-  /** Same message, same entry; `sample` holds the details of the latest one. */
-  errors: { message: string; count: number; first: string; last: string; sample: string }[];
+  /** Same message, same entry; `sample` holds the details of the latest one, `older` those before. `issue`: its number at GitHub, 0 while it is being opened. */
+  errors: { message: string; count: number; first: string; last: string; sample: string; older?: string[]; issue?: number }[];
+  /** Issues opened on this day. */
+  filed?: { day: string; n: number };
   /** Frame rates per graphics card. */
   frames: { gpu: string; count: number; mean: number; worst: number; level: number }[];
 }
 
-const MAX = { feedback: 500, errors: 100, frames: 200 };
+const MAX = { feedback: 250, errors: 60, frames: 200 };
+const OLDER = 4;
+/** Everything is stored as one value, and Cloudflare takes 2 MB at most. */
+const BYTES = 1_800_000;
 const PER_HOUR = 20;
 const HOUR = 3_600_000;
 
@@ -66,8 +71,11 @@ export class Reports {
       d.feedback.length = Math.min(d.feedback.length, MAX.feedback);
     } else if (r.kind === "error") {
       const known = d.errors.find((e) => e.message === r.message);
-      if (known) { known.count++; known.last = at; known.sample = r.detail; }
-      else d.errors.push({ message: r.message, count: 1, first: at, last: at, sample: r.detail });
+      if (known) {
+        known.older = [known.sample, ...(known.older ?? [])].slice(0, OLDER);
+        known.count++; known.last = at; known.sample = r.detail;
+      }
+      else d.errors.unshift({ message: r.message, count: 1, first: at, last: at, sample: r.detail });
       d.errors.sort((a, b) => b.last.localeCompare(a.last));
       d.errors.length = Math.min(d.errors.length, MAX.errors);
     } else {
@@ -77,7 +85,16 @@ export class Reports {
         known.count++; known.worst = Math.min(known.worst, r.fps); known.level = Math.min(known.level, r.level);
       } else if (d.frames.length < MAX.frames) d.frames.push({ gpu: r.gpu, count: 1, mean: r.fps, worst: r.fps, level: r.level });
     }
+    this.fit();
     return true;
+  }
+
+  /** The older details of the longest forgotten problems go first, then whole entries. Measured roughly: at most three bytes a letter. */
+  private fit() {
+    const d = this.data, long = (...t: string[]) => t.reduce((n, x) => n + x.length * 3 + 100, 0);
+    let left = BYTES - d.feedback.reduce((n, f) => n + long(f.text), 0);
+    d.errors = d.errors.filter((e) => (left -= long(e.message, e.sample)) > 0);
+    for (const e of d.errors) if (e.older && (left -= long(...e.older)) < 0) delete e.older;
   }
 }
 
@@ -99,6 +116,6 @@ table{border-collapse:collapse;width:100%}td,th{text-align:left;vertical-align:t
 <h1>Beta reports</h1>
 <h2>Feedback (${d.feedback.length})</h2><p>Fun ${mean("fun")} of 5, fairness ${mean("fair")} of 5. Times are UTC, 0 means no answer.</p>
 ${table(["When", "Fun", "Fair", "Played", "Result", "Comment"], d.feedback.map((f) => [time(f.at), f.fun, f.fair, f.faction, f.result, f.text]))}
-<h2>Errors and other trouble (${d.errors.length})</h2>${table(["Last", "Count", "Message", "Latest details"], d.errors.map((e) => [time(e.last), e.count, e.message, e.sample]))}
+<h2>Errors and other trouble (${d.errors.length})</h2>${table(["Last", "Count", "Issue", "Message", "Latest details"], d.errors.map((e) => [time(e.last), e.count, e.issue ? `#${e.issue}` : "", e.message, [e.sample, ...(e.older ?? [])].join("\n\n— before that —\n")]))}
 <h2>Frame rates</h2>${table(["Graphics card", "Players", "Mean", "Worst", "Lowest quality (0–2)"], [...d.frames].sort((a, b) => a.mean - b.mean).map((f) => [f.gpu, f.count, f.mean, f.worst, f.level]))}`;
 }

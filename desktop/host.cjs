@@ -14,7 +14,7 @@ function start(onCrash) {
     if (!fs.existsSync(SERVER)) throw new Error("No server inside: run `bun run build:desktop` first");
     const own = (child = utilityProcess.fork(SERVER, [], {
       serviceName: "Arrakis server", stdio: "inherit",
-      env: { ...process.env, DATA_DIR: path.join(app.getPath("userData"), "server"), REPORT_TO: OFFICIAL },
+      env: { ...process.env, DATA_DIR: path.join(app.getPath("userData"), "server"), REPORT_TO: OFFICIAL, GITHUB_TOKEN: "" },
     }));
     let up = false;
     own.once("message", (m) => { up = true; resolve(`http://localhost:${m.port}`); });

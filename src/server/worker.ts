@@ -5,6 +5,7 @@ import { pack } from "../shared/wire.ts";
 import { Allowance, type Usage } from "./allowance.ts";
 import { api, json, sender, type Backend } from "./api.ts";
 import { CODE, Directory, type RoomInfo } from "./directory.ts";
+import { openIssue } from "./issues.ts";
 import { Reports, type ReportData } from "./reports.ts";
 import { Room, drive, type Client } from "./room.ts";
 
@@ -15,6 +16,9 @@ interface Env {
   ADMIN_KEY?: string;
   /** Secret, set in the dashboard: who runs this server, shown as imprint and in the privacy notice. */
   IMPRINT?: string;
+  /** Secret, set in the dashboard: opens an issue for every new kind of problem, in ISSUES_REPO. */
+  GITHUB_TOKEN?: string;
+  ISSUES_REPO?: string;
 }
 
 const lobby = (env: Env) => env.LOBBY.get(env.LOBBY.idFromName("lobby"));
@@ -35,7 +39,7 @@ const backend = (env: Env): Backend => {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(req.url);
-    if (pathname.startsWith("/api/")) return api(req, backend(env), sender(req.headers.get("cf-connecting-ip") ?? ""), env.ADMIN_KEY, { imprint: env.IMPRINT, host: "cloudflare" });
+    if (pathname.startsWith("/api/")) return api(req, backend(env), sender(req.headers.get("cf-connecting-ip") ?? ""), env.ADMIN_KEY, { imprint: env.IMPRINT, host: "cloudflare", issues: !!env.GITHUB_TOKEN });
     const m = /^\/ws\/([A-Z]+)$/.exec(pathname);
     if (!m || !CODE.test(m[1])) return json({ error: "No such room." }, 404);
     const { size, bots, spent } = await lobby(env).enter(m[1]);
@@ -163,7 +167,10 @@ export class LobbyObject extends DurableObject<Env> {
   reports() { return this.inbox.data; }
   async addReport(r: Report, by: string) {
     const ok = this.inbox.add(r, by);
-    if (ok) await this.ctx.storage.put("reports", this.inbox.data);
+    if (!ok) return false;
+    const save = () => this.ctx.storage.put("reports", this.inbox.data);
+    await save();
+    this.ctx.waitUntil(openIssue(this.inbox, r, { token: this.env.GITHUB_TOKEN, repo: this.env.ISSUES_REPO }).then((changed) => { if (changed) return save(); }));
     return ok;
   }
   async report(code: string, free: Record<Faction, number>, humans: number, bots: boolean) {
