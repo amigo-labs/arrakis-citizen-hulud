@@ -198,7 +198,7 @@ export class WormMesh {
   private jaws = new THREE.Group();
   private lips: THREE.Group[] = [];
   private skin: THREE.Material;
-  private xray: THREE.MeshBasicMaterial;
+  readonly xray: THREE.MeshBasicMaterial;
   private body: THREE.Mesh;
   /** Where the camera looks when the player is the worm. */
   readonly focus = new THREE.Vector3();

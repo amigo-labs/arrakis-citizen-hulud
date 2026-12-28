@@ -322,9 +322,10 @@ audio.volume = clamp(Number(store.get("volume", "0.7")), 0, 1);
 let pace = new Pace(devicePixelRatio || 1);
 /** The chosen quality stays as it is; the automatic one also saves pixels on very large screens. */
 function picture() {
-  if (quality !== "auto") return scene.setLevel(clamp(Number(quality) || 0, 0, 2));
+  if (quality !== "auto") { scene.setLevel(clamp(Number(quality) || 0, 0, 2)); return scene.prepare(false); }
   const { level, ratio } = STAGES[pace.stage];
   scene.setLevel(level, ratio, 3.7e6);
+  scene.prepare(true);
 }
 picture();
 $<HTMLInputElement>("sens").value = String(sensitivity);

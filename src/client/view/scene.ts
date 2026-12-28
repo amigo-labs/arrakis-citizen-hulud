@@ -13,6 +13,7 @@ import { coarsen, hire, work } from "./kit.ts";
 import { relief } from "./relief.ts";
 import { SUN, U, buildSky, buildTerrain } from "./terrain.ts";
 import { WormMesh } from "./worm.ts";
+import { Warmup } from "./warmup.ts";
 
 const FX_LIFE: Partial<Record<Fx["k"], number>> = {
   telegraph: 0.5, breach: 0.9, emp: 0.5, scan: 0.9, thump: 0.8, heal: 0.5, blow: 1.5, surge: 0.8,
@@ -67,6 +68,7 @@ export class Scene {
   /** The figure beside the menu. */
   private model: Soldier | null = null;
   private rehearsal = (Object.keys(CLASSES) as ClassId[]).filter((c) => CLASSES[c].faction !== "worm");
+  private warmup: Warmup;
   level = 2;
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -85,6 +87,7 @@ export class Scene {
     this.heat.magFilter = this.heat.minFilter = THREE.LinearFilter;
     U.uHeat.value = this.heat;
     for (const m of [this.tracers, this.shots, this.blips]) { m.count = 0; m.frustumCulled = false; }
+    this.blips.setColorAt(0, new THREE.Color());
     this.blips.renderOrder = 8;
     this.scene.add(
       this.sky, this.sun, this.sun.target, this.ambient, this.blast, this.terrain.group, buildLandmarks(),
@@ -92,6 +95,12 @@ export class Scene {
     );
     this.scene.environment = this.reflections();
     hire();
+    this.warmup = new Warmup(this.gl, this.scene, this.camera, this.sun, () => [
+      ...(["trooper", "trapper"] as const).map((c) => new Soldier(c, CLASSES[c].faction).root),
+      ...(["harvester", "turret", "outpost", "ornithopter", "generator"] as const).map((k) => new Machine(k).root),
+      ...(["thumper", "tripwire", "charge", "quicksand", "veil", "vortex", "smoke", "satchel"] as const).map(buildDevice),
+      new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), this.worm.xray),
+    ]);
     this.setLevel(2);
   }
 
@@ -109,6 +118,9 @@ export class Scene {
 
   private ratio = 1.75;
   private pixels = Infinity;
+
+  /** Translates the shaders of this level ahead of time, and those below it if the level may go down on its own. */
+  prepare(lower: boolean) { this.warmup.want(lower ? [2, 1, 0].filter((l) => l <= this.level) : [this.level]); }
 
   /** 0 low, 1 medium, 2 high, with at most `ratio` pixels per CSS pixel and `pixels` in all. */
   setLevel(level: number, ratio = [0.75, 1, 1.75][level], pixels = Infinity) {
@@ -300,7 +312,7 @@ export class Scene {
 
   private people(s: Snapshot, now: number, dt: number, dark: boolean) {
     // Half a frame would already be too much of 16 ms.
-    work(3);
+    this.warmup.step(!work(3), false);
     const seen = new Set<number>();
     for (const p of s.players) {
       if (p.mounted) continue;
@@ -685,7 +697,8 @@ export class Scene {
     this.fog.color.setHex(AIR); this.fog.near = 700; this.fog.far = 3400;
     for (const v of U.uEmitters.value) v.z = 0;
     // While the menu is open there is time to finish the models of all classes, one after the other.
-    if (!work(Math.min(20, 6 + dt * 150)) && this.rehearsal.length) { const c = this.rehearsal.pop()!; rehearse(c, CLASSES[c].faction); }
+    const busy = work(Math.min(20, 6 + dt * 150));
+    if (!busy && this.rehearsal.length) { const c = this.rehearsal.pop()!; rehearse(c, CLASSES[c].faction); }
     if (wide) this.pose(now, dt, cls);
     else this.fly(now);
     if (this.model && (!wide || cls === "worm")) { this.scene.remove(this.model.root); this.model.dispose(); this.model = null; }
@@ -694,6 +707,7 @@ export class Scene {
     this.sun.position.copy(this.look).addScaledVector(SUN, 700);
     this.particles.points.visible = true;
     this.particles.update(dt);
+    this.warmup.step(!busy && !this.rehearsal.length, true);
     this.render();
   }
 
