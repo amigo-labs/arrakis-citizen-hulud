@@ -1,3 +1,4 @@
+// Not named *.test.cjs: `bun test` in the main folder would run it too, without the server that `bun run build:desktop` makes.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
