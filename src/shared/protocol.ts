@@ -167,6 +167,8 @@ export interface Stats {
   left?: number;
   /** Has the operator entered an imprint? */
   imprint?: boolean;
+  /** Address for friends in the same network, told to somebody who plays on the computer that runs the server. */
+  lan?: string;
 }
 
 /** Sent by the browser to /api/report, without a name; errors and frame rates only with the player's consent. */

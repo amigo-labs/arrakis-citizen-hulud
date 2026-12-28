@@ -82,6 +82,8 @@ export class Prediction {
   private pending: Input[] = [];
   private steppedAt = 0;
   private worm = new WormPrediction();
+  /** Told when the server puts the player somewhere else than expected. */
+  onJump: (distance: number) => void = () => {};
 
   clear() { this.body = null; this.pending = []; this.worm.clear(); }
 
@@ -103,6 +105,8 @@ export class Prediction {
     this.body = body;
     if (!shown) { this.error = { x: 0, y: 0, z: 0 }; return; }
     const e = { x: this.error.x + shown.x - body.x, y: this.error.y + shown.y - body.y, z: this.error.z + shown.z - body.z };
+    const off = Math.hypot(shown.x - body.x, shown.y - body.y, shown.z - body.z);
+    if (off > 40) this.onJump(off);
     // Respawns and long stalls jump; everything else glides.
     this.error = Math.hypot(e.x, e.y, e.z) > 60 ? { x: 0, y: 0, z: 0 } : e;
   }

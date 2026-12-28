@@ -99,6 +99,8 @@ export class Sim {
   feed: Text[] = [];
   /** Whose shots have hit something in this tick, and how well (`SelfView.hit`). */
   hits: { by: number; what: 1 | 2 | 3; body?: Player }[] = [];
+  /** Where head and body of the worm were after each of the last ticks, and how high the head was, newest last. Not saved. */
+  wormTrace: { path: Vec2[]; lift: number }[] = [];
   end: GameEnd | null = null;
   private nextId = 100;
   private seed: number;
@@ -269,7 +271,7 @@ export class Sim {
 
   /** Plain data for storage; raise SAVE_VERSION whenever the shape of this class changes. */
   save(): object {
-    const { inputs: _, rand: __, fx: ___, feed: ____, hits: _____, vibration, ...rest } = this;
+    const { inputs: _, rand: __, fx: ___, feed: ____, hits: _____, wormTrace: ______, vibration, ...rest } = this;
     return { ...rest, vibration: Array.from(vibration, (v) => Math.round(v * 100) / 100) };
   }
 

@@ -114,11 +114,15 @@ in the browser, on the same servers.
 The warnings appear because the programs are not signed with a paid certificate. F11 switches to full screen, F10 picks
 another server.
 
+**Play on this computer:** the program has its own server inside. Play alone against bots, even without internet, or open
+a room and send friends in your network the invitation link.
+
 ## Servers
 
 The programs and the browser version use our online server. It is **for testing only**: its playing time per day is
 limited and shared by everyone, and the menu shows how much is left. When it is used up, the server is back at
-00:00 UTC. For regular evenings, [run your own server](docs/HOSTING.md); it takes one command.
+00:00 UTC. For regular evenings, choose *Play on this
+computer* in the program, or [run your own server](docs/HOSTING.md); it takes one command.
 
 ## If something is wrong
 
@@ -126,8 +130,8 @@ limited and shared by everyone, and the menu shows how much is left. When it is 
 - **The game does not start:** turn on hardware acceleration in your browser's settings.
 - **Something else, or an idea:** press Esc and choose **Give feedback**. The game is a beta, and every note helps.
 
-You can also help by switching on *Send errors and frame rate* in the settings. It is off unless you allow it, and your
-name is never sent along. The menu links to the privacy notice.
+You can also help by allowing automatic bug reports: the menu asks you once, and the settings can change it. They are off
+unless you allow them, and your name is never sent along. The menu links to the privacy notice.
 
 ## License
 

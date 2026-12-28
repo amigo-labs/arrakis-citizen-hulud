@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json",
     "balance": "bun scripts/balance.ts",
     "build": "bun build src/client/index.html --outdir dist --minify && bun build src/client/view/smith.ts --outfile dist/smith.js --target browser --minify",
+    "build:desktop": "bun scripts/desktop.ts",
     "dev:cf": "wrangler dev",
     "deploy:cf": "wrangler deploy"
   },
@@ -18,8 +19,10 @@
     "@cloudflare/workers-types": "^5.20261217.1",
     "@types/bun": "^1.5.0",
     "@types/three": "^0.188.0",
+    "@types/ws": "^8.18.2",
     "typescript": "^7.1.2",
-    "wrangler": "^4.177.0"
+    "wrangler": "^4.177.0",
+    "ws": "^8.23.1"
   },
   "dependencies": {
     "three": "^0.188.0"

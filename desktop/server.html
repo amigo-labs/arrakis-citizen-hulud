@@ -6,7 +6,8 @@
 <title>Arrakis: Citizen Hulud</title>
 <style>
   body { margin: 0; height: 100vh; display: grid; place-items: center; background: #140d08; color: #f0dcc0; font: 17px/1.5 system-ui, sans-serif; }
-  form { width: 26rem; display: grid; gap: 1rem; }
+  main { width: 26rem; display: grid; gap: 1.6rem; }
+  form { display: grid; gap: .6rem; }
   h1 { margin: 0; font-weight: 500; letter-spacing: .04em; }
   p { margin: 0; }
   #error { color: #ff9d6b; }
@@ -20,22 +21,29 @@
 </style>
 </head>
 <body>
-<form action="https://connect.invalid/">
-  <h1 id="heading">Choose a server</h1>
+<main>
+  <h1 id="heading">Where do you want to play?</h1>
   <p id="error" role="alert"></p>
-  <label><span id="address">Server address</span>
-    <input id="server" name="server" autofocus autocomplete="off" spellcheck="false" placeholder="arrakis.amigo-labs.dev">
-  </label>
-  <button id="connect">Connect</button>
-  <small id="help">Leave the address empty to play online. A server on your own network looks like 192.168.0.5:3000. F10 opens this page again, F11 toggles full screen.</small>
-</form>
+  <form action="https://connect.invalid/"><button id="online" autofocus>Play online</button></form>
+  <form action="https://connect.invalid/"><input type="hidden" name="host" value="1"><button id="host">Play on this computer</button>
+    <small id="hosthelp">Alone against bots, even without internet, or with friends in your network: open a room and send them the invitation link. If your system asks, allow access for private networks.</small></form>
+  <form action="https://connect.invalid/">
+    <label><span id="address">Another server</span>
+      <input id="server" name="server" required autocomplete="off" spellcheck="false" placeholder="192.168.0.5:3000">
+    </label>
+    <button id="connect">Connect</button>
+  </form>
+  <small id="help">F10 opens this page again, F11 toggles full screen.</small>
+</main>
 <script>
   const q = new URLSearchParams(location.search);
   // The same rule as in the game: the first system language that we have, else English.
-  const german = { heading: "Server auswählen", address: "Serveradresse", connect: "Verbinden",
-    help: "Lass die Adresse leer, um online zu spielen. Ein Server in deinem Netzwerk sieht so aus: 192.168.0.5:3000. F10 öffnet diese Seite wieder, F11 wechselt den Vollbildmodus." };
+  const german = { heading: "Wo willst du spielen?", online: "Online spielen", host: "Auf diesem Computer spielen",
+    hosthelp: "Allein gegen Bots, auch ohne Internet, oder mit Freunden in deinem Netzwerk: Öffne einen Raum und schick ihnen den Einladungslink. Falls dein System fragt, erlaube den Zugriff für private Netzwerke.",
+    address: "Anderer Server", connect: "Verbinden", help: "F10 öffnet diese Seite wieder, F11 wechselt den Vollbildmodus." };
   const errors = {
     silent: { en: "No answer from {0}.", de: "Keine Antwort von {0}." },
+    crashed: { en: "The server on this computer has stopped. Please try again.", de: "Der Server auf diesem Computer wurde beendet. Bitte versuche es noch einmal." },
     address: { en: "This is not a server address.", de: "Das ist keine Serveradresse." },
   };
   const lang = navigator.languages.map((l) => l.slice(0, 2)).find((l) => l === "de" || l === "en") ?? "en";

@@ -518,6 +518,37 @@ test("lag compensation: a delayed shooter hits what they saw", () => {
   }
 });
 
+test("lag compensation: so does one who fires at the leaping worm", () => {
+  for (const [delay, hit] of [[7, true], [0, false]] as const) {
+    const sim = empty(), h = byClass(sim, "recon"), w = sim.worm;
+    h.bot = false;
+    put(h, SAND.x, SAND.y);
+    // He leaps across the line of fire.
+    Object.assign(w, { x: SAND.x + 150, y: SAND.y - 40, angle: Math.PI / 2, trail: [], state: "breach", t: 1.1 });
+    const seen: { x: number; y: number }[] = [];
+    for (let i = 0; i < 8; i++) { h.hp = 125; stepSim(sim, DT); w.trail = []; sim.wormTrace.at(-1)!.path.length = 1; seen.push({ x: w.x, y: w.y }); }
+    expect(w.state).toBe("breach");
+    const old = seen[seen.length - 7], hp = w.hp;
+    expect(w.y - old.y).toBeGreaterThan(30);
+    hold(sim, h, { fire: true, aim: Math.atan2(old.y - h.y, old.x - h.x), pitch: 0.02, seen: sim.tick + 1 - delay });
+    stepSim(sim, DT);
+    expect(w.hp < hp).toBe(hit);
+  }
+});
+
+test("a worm that leaps high out of a deep dive can be hit up there", () => {
+  for (const [height, hit] of [[110, true], [220, false]] as const) {
+    const sim = empty(), h = byClass(sim, "trooper"), w = sim.worm;
+    put(h, SAND.x, SAND.y);
+    Object.assign(w, { x: SAND.x + 150, y: SAND.y, angle: 0, trail: [], state: "breach", t: WORM.breach, momentum: 1 });
+    run(sim, 0.8);
+    const hp = w.hp, d = w.x - h.x;
+    h.aim = Math.atan2(w.y - h.y, d); h.pitch = Math.atan2(ground(w.x, w.y) + height - h.z - GEAR.eye, d);
+    fireHitscan(sim, h, { ...CLASSES.trooper.primary, spread: 0 });
+    expect(w.hp < hp).toBe(hit);
+  }
+});
+
 test("bot-only matches always finish with a sane state", () => {
   const sim = new Sim(42), bots = new Bots();
   while (!sim.end) {

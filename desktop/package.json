@@ -19,7 +19,9 @@
     "files": [
       "main.cjs",
       "address.cjs",
-      "server.html"
+      "host.cjs",
+      "server.html",
+      "app/**"
     ],
     "extraResources": [
       {

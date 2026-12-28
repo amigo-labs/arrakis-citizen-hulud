@@ -49,7 +49,7 @@ const answer = (a: QuickAnswer) => ("refused" in a ? json({ error: REFUSED[a.ref
 /** Everything under /api/, the same for both hosts. `by` identifies the caller, or is empty for "do not limit". */
 export async function api(req: Request, host: Backend, by: string, adminKey?: string, operator: Operator = { host: "own" }): Promise<Response> {
   const { pathname, searchParams } = new URL(req.url);
-  if (pathname === "/api/stats") return json({ ...(await host.stats()), imprint: hasImprint(operator) } satisfies Stats);
+  if (pathname === "/api/stats") return json({ ...(await host.stats()), imprint: hasImprint(operator), lan: operator.lan } satisfies Stats);
   if (pathname === "/api/privacy" || (pathname === "/api/imprint" && hasImprint(operator))) {
     const wanted = (req.headers.get("accept-language") ?? "").split(",").map((l) => l.split(";")[0].trim());
     return new Response(legalPage(pathname === "/api/imprint" ? "imprint" : "privacy", choose(searchParams.get("lang"), wanted), operator), {
