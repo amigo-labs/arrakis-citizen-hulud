@@ -3,6 +3,7 @@ import { clamp, type Vec3 } from "../shared/map.ts";
 import { CALLS, emptyInput, type CallKind, type QuickAnswer, type ScoreRow, type ServerMsg, type Snapshot, type Stats } from "../shared/protocol.ts";
 import type { Key } from "../shared/text.ts";
 import { Audio } from "./sound/audio.ts";
+import { BlackBox, onTarget } from "./blackbox.ts";
 import { Coach } from "./coach.ts";
 import { Pace, STAGES } from "./pace.ts";
 import { addFeed, showBoard, showChronicle, showStats, updateHud, futile } from "./hud.ts";
@@ -20,11 +21,12 @@ const store = {
   set(key: string, value: string) { try { localStorage.setItem(`arrakis-${key}`, value); } catch { /* private mode */ } },
 };
 
-allowReports(store.get("reports", "0") === "1");
+// A new name, because "reports" was the consent to less than these reports contain today.
+allowReports(store.get("bugs", "0") === "1");
 watchErrors();
 setLanguage(choose(store.get("lang", ""), navigator.languages));
 translatePage();
-for (const a of document.querySelectorAll<HTMLAnchorElement>("#operator a")) a.search = `lang=${document.documentElement.lang}`;
+for (const a of document.querySelectorAll<HTMLAnchorElement>("#operator a, #consent a")) a.search = `lang=${document.documentElement.lang}`;
 
 function startScene(): Scene {
   try { return new Scene(canvas); } catch (e) {
@@ -47,7 +49,9 @@ let board: ScoreRow[] = [];
 /** Until when to explain that a buried worm cannot be hurt. */
 let wastedUntil = 0;
 let result = "running";
-describe(canvas.getContext("webgl2")!, () => `${myId ? `${timeline.latest?.you.faction} ${timeline.latest?.you.cls}` : "menu"} · quality ${scene.level}`);
+describe(canvas.getContext("webgl2")!, () => `${myId ? `${timeline.latest?.you.faction} ${timeline.latest?.you.cls}` : "menu"} · quality ${scene.level}`, () => box.log());
+const box = new BlackBox((what) => reportError(what));
+prediction.onJump = (d) => box.jump(d, performance.now());
 const feedback = new Feedback(() => ({ faction: timeline.latest?.you.faction ?? "", result }));
 $("opinion").append(feedback.form);
 
@@ -102,7 +106,9 @@ for (const id of ["factions", "classes"]) $(id).onkeydown = (e) => {
   all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length].click();
 };
 
-const link = () => `${location.origin}/#${net.code}`;
+/** Friends cannot use "localhost". */
+let home = location.origin;
+const link = () => `${home}/#${net.code}`;
 
 function drawMenu() {
   document.body.dataset.faction = faction;
@@ -147,7 +153,7 @@ function toMenu(status = t("Empty places are played by bots.")) {
 }
 
 function loadStats() {
-  fetch("/api/stats").then((r) => r.json()).then((s: Stats) => { showStats(s); $("imprint").hidden = !s.imprint; }).catch(() => { /* the menu works without */ });
+  fetch("/api/stats").then((r) => r.json()).then((s: Stats) => { showStats(s); $("imprint").hidden = !s.imprint; home = s.lan ?? location.origin; showPause(); }).catch(() => { /* the menu works without */ });
 }
 
 type Offer = Extract<QuickAnswer, { offer: unknown }>["offer"];
@@ -232,8 +238,12 @@ $("quit").onclick = () => { history.replaceState(null, "", location.pathname); n
 window.addEventListener("hashchange", () => { if (!myId && location.hash.length > 1) openRoom(location.hash.slice(1)); });
 
 // ---- Network ----
+let dropped = false;
 function onStatus(s: "off" | "connecting" | "open" | "lost") {
   $("lost").hidden = !(s === "lost" && myId);
+  // Reported once there is a connection again to report it over.
+  if (s === "lost" && myId) dropped = true;
+  if (s === "open" && dropped) { dropped = false; box.lost(performance.now()); }
   if (s === "lost" && !myId) { free = null; say(t("Connection lost. Reconnecting…")); drawMenu(); }
 }
 
@@ -307,6 +317,7 @@ function receive(m: ServerMsg) {
       scene.addFx(m.fx, now / 1000, m);
       if (m.vib) scene.setHeat(m.vib);
       audio.update(m, view.yaw); audio.play(m.fx, m);
+      box.snapshot(m, now, mouse.left ? onTarget(m, aim) : "");
       if (m.you.hit) { overlay.hit(m.you.hit, now / 1000); audio.hit(m.you.hit); }
       if (mouse.left && futile(m, aim)) wastedUntil = now + 3000;
       updateHud(m, goals(size), now < wastedUntil); coach.update(m, now);
@@ -346,8 +357,16 @@ $("quality").onchange = (e) => {
   picture();
 };
 const reports = $<HTMLInputElement>("reports");
-reports.checked = store.get("reports", "0") === "1";
-reports.onchange = () => { store.set("reports", reports.checked ? "1" : "0"); allowReports(reports.checked); };
+/** Nothing is sent before the player has answered, and the question comes only once. */
+function consent(yes: boolean) {
+  store.set("bugs", yes ? "1" : "0"); store.set("reports", "");
+  allowReports(yes); reports.checked = yes; $("consent").hidden = true;
+}
+reports.checked = store.get("bugs", "0") === "1";
+reports.onchange = () => consent(reports.checked);
+$("consent").hidden = store.get("bugs", "") !== "";
+$("consentyes").onclick = () => consent(true);
+$("consentno").onclick = () => consent(false);
 const languages = $<HTMLSelectElement>("lang");
 for (const [code, name] of Object.entries(LANGUAGES)) languages.add(new Option(name, code));
 languages.value = store.get("lang", "");
@@ -481,6 +500,7 @@ function frame() {
   requestAnimationFrame(frame);
   const now = performance.now();
   const dt = Math.min(0.1, (now - before) / 1000);
+  if (myId && timeline.latest && !document.hidden) box.frame(now, now - before); else box.rest();
   before = now;
   pump(now);
   shown = myId ? timeline.at(now) : null;

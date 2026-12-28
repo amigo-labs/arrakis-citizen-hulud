@@ -30,16 +30,19 @@ values, so players with different languages can share a match.
 ## Desktop program
 
 `desktop/` is a small Electron window. It loads the game from the server it plays on, so it never has to be updated
-together with the server. `--server=192.168.0.5:3000` picks a server from the command line.
+together with the server. That can also be the server inside the program: `src/server/local.ts`, the same rooms and
+rules as everywhere (`house.ts`), on the Node that Electron brings along. `host.cjs` runs it in a process of its own.
+`--server=192.168.0.5:3000` picks a server from the command line, `--host` the one inside.
 
 ```sh
+bun run build:desktop   # puts server and client into desktop/app; repeat it after changes in src
 cd desktop
 npm install
 npm start          # run it
 npm run pack       # build the program for this system into desktop/dist
 ```
 
-The *Desktop* workflow builds all three systems for every pull request that touches `desktop/`. The programs are not
+The *Desktop* workflow builds all three systems for every pull request that touches the program or the game inside it. The programs are not
 signed with a paid certificate, so Windows and macOS warn at the first start.
 
 ## Releases

@@ -1,7 +1,13 @@
 import type { Lang } from "../shared/lang/choose.ts";
 
 /** What a host tells about itself. `imprint` is free text by the operator, one line per line or separated by "|". */
-export interface Operator { imprint?: string; host: "cloudflare" | "own" }
+export interface Operator {
+  imprint?: string; host: "cloudflare" | "own";
+  /** Passes reports and feedback on to the developers (REPORT_TO). */
+  forwards?: boolean;
+  /** See `Stats.lan`. */
+  lan?: string;
+}
 export type Page = "imprint" | "privacy";
 
 /** Reports are deleted after this time (`Reports.prune`). The text below promises it. */
@@ -17,6 +23,12 @@ const contact = (o: Operator) => lines(o)
 
 const CLOUDFLARE = '<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a>';
 const GITHUB = '<a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a>';
+
+/** Said wherever feedback and reports are described; the same promise holds for both. */
+const FORWARD = {
+  en: (o: Operator) => o.forwards ? [`This server passes feedback and reports on to the developers of the game, whose server runs at ${CLOUDFLARE}, without your name. That server sees the IP address of this one. Its <a href="https://arrakis.amigo-labs.dev/api/privacy">privacy notice</a> applies there.`] : [],
+  de: (o: Operator) => o.forwards ? [`Dieser Server gibt Rückmeldungen und Berichte ohne deinen Namen an die Entwickler des Spiels weiter, deren Server bei ${CLOUDFLARE} läuft. Er sieht dabei die IP-Adresse dieses Servers. Dort gilt die <a href="https://arrakis.amigo-labs.dev/api/privacy?lang=de">Datenschutzerklärung</a> der Entwickler.`] : [],
+};
 
 type Section = [title: string, ...paragraphs: string[]];
 interface Texts { imprint: string; privacy: string; fan: string; back: string; other: string; sections(o: Operator): Section[] }
@@ -37,8 +49,8 @@ const TEXTS: Record<Lang, Texts> = {
       ["While you play", "The name you enter is shown to everybody in the match. Any name will do. Your inputs, your side and your class are processed to run the match.",
         "A running match is stored for a short time together with the names, so that it survives a restart of the server and you can return after a lost connection. When everybody has left, it is deleted.",
         "Finished matches go into the statistics without names. Legal basis: Art. 6(1)(b) GDPR."],
-      ["Feedback", `If you send feedback, we store your ratings, your comment, your side, the result and the time, without your name or IP address. Please do not write personal details into the comment. It is deleted after ${KEEP_DAYS} days. Legal basis: Art. 6(1)(f) GDPR; our interest is to improve the game.`],
-      ["Reports, only if you allow them", `If you switch on <em>Send errors and frame rate</em> in the settings, the game sends error messages with technical details (browser, graphics card, version, side and class) and once per visit the frame rate with the name of your graphics card. Your name and IP address are not stored with them. Error reports are deleted ${KEEP_DAYS} days after they last occurred; frame rates are kept only as an average per graphics card.`,
+      ["Feedback", `If you send feedback, we store your ratings, your comment, your side, the result and the time, without your name or IP address. Please do not write personal details into the comment. It is deleted after ${KEEP_DAYS} days. Legal basis: Art. 6(1)(f) GDPR; our interest is to improve the game.`, ...FORWARD.en(o)],
+      ["Reports, only if you allow them", `If you allow it in the menu or switch on <em>Send bug reports automatically</em> in the settings, the game sends a report by itself when an error occurs, when the picture stutters, when the connection falters or when shots have no effect. It contains technical details (browser, graphics card, version) and what happened in the last 30 seconds: frame rate, connection, your side, class, position and health, but no names and no messages. Once per visit it sends the frame rate with the name of your graphics card. Your name and IP address are not stored with them. Error reports are deleted ${KEEP_DAYS} days after they last occurred; frame rates are kept only as an average per graphics card.`,
         "This is off unless you switch it on, and you can switch it off at any time in the same place. Legal basis: your consent, Art. 6(1)(a) GDPR and § 25(1) TDDDG."],
       ["Stored in your browser", "The game stores your settings, your name, your last side and class, and which lessons you have finished. For the running match it also stores a key that leads you back to your place; it disappears when you close the tab. None of this is used to recognise you elsewhere, and there are no cookies of ours. You can delete it in your browser. This is necessary for the functions you use (§ 25(2) no. 2 TDDDG)."],
       ["Download and source code", `The programs and the source code are on ${GITHUB}. Its own privacy statement applies there.`],
@@ -59,8 +71,8 @@ const TEXTS: Record<Lang, Texts> = {
       ["Während du spielst", "Den Namen, den du eingibst, sehen alle in der Partie. Du kannst einen beliebigen wählen. Deine Eingaben, deine Seite und deine Klasse werden verarbeitet, um die Partie auszuführen.",
         "Eine laufende Partie wird mit den Namen kurzzeitig gespeichert, damit sie einen Neustart des Servers übersteht und du nach einem Verbindungsabbruch zurückkehren kannst. Haben alle die Partie verlassen, wird sie gelöscht.",
         "Beendete Partien gehen ohne Namen in die Statistik ein. Rechtsgrundlage: Art. 6 Abs. 1 lit. b DSGVO."],
-      ["Rückmeldungen", `Wenn du eine Rückmeldung schickst, speichern wir deine Bewertungen, deinen Kommentar, deine Seite, das Ergebnis und die Uhrzeit, ohne deinen Namen und deine IP-Adresse. Bitte schreib nichts Persönliches in den Kommentar. Nach ${KEEP_DAYS} Tagen wird die Rückmeldung gelöscht. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO; unser Interesse ist, das Spiel zu verbessern.`],
-      ["Berichte, nur wenn du sie erlaubst", `Schaltest du in den Einstellungen <em>Fehler und Bildrate senden</em> ein, überträgt das Spiel Fehlermeldungen mit technischen Angaben (Browser, Grafikkarte, Version, Seite und Klasse) und einmal pro Besuch die Bildrate mit dem Namen deiner Grafikkarte. Dein Name und deine IP-Adresse werden dabei nicht gespeichert. Fehlerberichte werden ${KEEP_DAYS} Tage nach dem letzten Auftreten gelöscht; Bildraten bleiben nur als Durchschnitt je Grafikkarte erhalten.`,
+      ["Rückmeldungen", `Wenn du eine Rückmeldung schickst, speichern wir deine Bewertungen, deinen Kommentar, deine Seite, das Ergebnis und die Uhrzeit, ohne deinen Namen und deine IP-Adresse. Bitte schreib nichts Persönliches in den Kommentar. Nach ${KEEP_DAYS} Tagen wird die Rückmeldung gelöscht. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO; unser Interesse ist, das Spiel zu verbessern.`, ...FORWARD.de(o)],
+      ["Berichte, nur wenn du sie erlaubst", `Erlaubst du es im Menü oder schaltest du in den Einstellungen <em>Fehlerberichte automatisch senden</em> ein, schickt das Spiel von selbst einen Bericht, wenn ein Fehler auftritt, das Bild ruckelt, die Verbindung hakt oder Schüsse wirkungslos bleiben. Er enthält technische Angaben (Browser, Grafikkarte, Version) und den Verlauf der letzten 30 Sekunden: Bildrate, Verbindung, deine Seite, Klasse, Position und Gesundheit, aber keine Namen und keine Nachrichten. Einmal pro Besuch überträgt es die Bildrate mit dem Namen deiner Grafikkarte. Dein Name und deine IP-Adresse werden dabei nicht gespeichert. Fehlerberichte werden ${KEEP_DAYS} Tage nach dem letzten Auftreten gelöscht; Bildraten bleiben nur als Durchschnitt je Grafikkarte erhalten.`,
         "Ohne dein Zutun ist das ausgeschaltet, und du kannst es an derselben Stelle jederzeit wieder ausschalten. Rechtsgrundlage: deine Einwilligung, Art. 6 Abs. 1 lit. a DSGVO und § 25 Abs. 1 TDDDG."],
       ["Was in deinem Browser gespeichert wird", "Das Spiel speichert deine Einstellungen, deinen Namen, deine letzte Seite und Klasse und welche Einführungen du abgeschlossen hast. Für die laufende Partie kommt ein Schlüssel dazu, der dich an deinen Platz zurückbringt; er verschwindet, wenn du den Tab schließt. Nichts davon dient dazu, dich anderswo wiederzuerkennen, und eigene Cookies setzen wir nicht. Du kannst alles in deinem Browser löschen. Das ist für die Funktionen nötig, die du nutzt (§ 25 Abs. 2 Nr. 2 TDDDG)."],
       ["Download und Quelltext", `Die Programme und der Quelltext liegen auf ${GITHUB}. Dort gilt die Datenschutzerklärung von GitHub.`],

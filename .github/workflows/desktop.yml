@@ -1,7 +1,8 @@
 name: Desktop
 on:
   pull_request:
-    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+    # The program contains the server and the client.
+    paths: ["desktop/**", "src/**", "scripts/desktop.ts", "package.json", "bun.lock", ".github/workflows/desktop.yml"]
   workflow_dispatch:
   # The release (release.yml) builds its tag with this.
   workflow_call:
@@ -36,6 +37,11 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: bun run build:desktop
+        working-directory: .
       - run: npm ci
       - run: npm test
       - run: npm run pack

@@ -30,7 +30,7 @@ export function parseReport(raw: string): Report | null {
   }
   if (m.kind === "error") {
     const message = str(m.message, 300);
-    return message ? { kind: "error", message, detail: str(m.detail, 2000) } : null;
+    return message ? { kind: "error", message, detail: str(m.detail, 4000) } : null;
   }
   if (m.kind === "frames") return { kind: "frames", gpu: str(m.gpu, 160) || "unknown", fps: int(m.fps, 0, 1000), level: int(m.level, 0, 2) };
   return null;
@@ -99,6 +99,6 @@ table{border-collapse:collapse;width:100%}td,th{text-align:left;vertical-align:t
 <h1>Beta reports</h1>
 <h2>Feedback (${d.feedback.length})</h2><p>Fun ${mean("fun")} of 5, fairness ${mean("fair")} of 5. Times are UTC, 0 means no answer.</p>
 ${table(["When", "Fun", "Fair", "Played", "Result", "Comment"], d.feedback.map((f) => [time(f.at), f.fun, f.fair, f.faction, f.result, f.text]))}
-<h2>Errors (${d.errors.length})</h2>${table(["Last", "Count", "Message", "Latest details"], d.errors.map((e) => [time(e.last), e.count, e.message, e.sample]))}
+<h2>Errors and other trouble (${d.errors.length})</h2>${table(["Last", "Count", "Message", "Latest details"], d.errors.map((e) => [time(e.last), e.count, e.message, e.sample]))}
 <h2>Frame rates</h2>${table(["Graphics card", "Players", "Mean", "Worst", "Lowest quality (0–2)"], [...d.frames].sort((a, b) => a.mean - b.mean).map((f) => [f.gpu, f.count, f.mean, f.worst, f.level]))}`;
 }

@@ -1,21 +1,27 @@
 /**
  * Desktop window for the game. It loads the client from the server it plays on, so client and server always match.
- * F10 opens the server page, F11 toggles full screen. Another server: --server=192.168.0.5:3000
+ * That server is the official one, any other, or the one inside this program (host.cjs).
+ * F10 opens the server page, F11 toggles full screen. Another server: --server=192.168.0.5:3000, the own one: --host
  */
 const { app, BrowserWindow, Menu, session, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { OFFICIAL, serverOrigin } = require("./address.cjs");
+const host = require("./host.cjs");
 
 const PAGE = path.join(__dirname, "server.html");
 const ALLOWED = new Set(["pointerLock", "fullscreen", "clipboard-sanitized-write"]);
 const configFile = () => path.join(app.getPath("userData"), "server.json");
 
+/** What was chosen last: { server } or { host: true }; null at the first start. */
 function saved() {
-  try { return serverOrigin(JSON.parse(fs.readFileSync(configFile(), "utf8")).server) ?? OFFICIAL; } catch { return OFFICIAL; }
+  try {
+    const c = JSON.parse(fs.readFileSync(configFile(), "utf8"));
+    return { host: c.host === true, server: serverOrigin(c.server) ?? OFFICIAL };
+  } catch { return null; }
 }
-function save(server) {
-  try { fs.writeFileSync(configFile(), JSON.stringify({ server })); } catch (e) { console.warn("Could not remember the server:", e.message); }
+function save(choice) {
+  try { fs.writeFileSync(configFile(), JSON.stringify(choice)); } catch (e) { console.warn("Could not remember the server:", e.message); }
 }
 
 // Laptops with two graphics chips should use the fast one.
@@ -23,15 +29,24 @@ app.commandLine.appendSwitch("force_high_performance_gpu");
 
 function open() {
   const wanted = process.argv.find((a) => a.startsWith("--server="))?.slice(9);
-  let server = (wanted && serverOrigin(wanted)) || saved();
+  const last = wanted ? { server: serverOrigin(wanted) ?? OFFICIAL } : process.argv.includes("--host") ? { host: true } : saved();
+  let server = last?.server ?? OFFICIAL, hosting = !!last?.host;
   const win = new BrowserWindow({
     width: 1440, height: 860, minWidth: 960, minHeight: 600, backgroundColor: "#140d08", title: "Arrakis: Citizen Hulud",
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
   });
   const web = win.webContents;
-  const play = () => { win.loadURL(server).catch(() => { /* did-fail-load shows the server page */ }); };
+  const play = async () => {
+    if (hosting) {
+      try { server = await host.start(() => { if (hosting && !win.isDestroyed()) choose("crashed"); }); } catch (e) {
+        console.error(e);
+        return void (win.isDestroyed() || choose("crashed"));
+      }
+    } else host.stop();
+    if (!win.isDestroyed()) win.loadURL(server).catch(() => { /* did-fail-load shows the server page */ });
+  };
   /** `error` is a key of the texts on the server page. */
-  const choose = (error = "", host = "") => win.loadFile(PAGE, { query: { server: server === OFFICIAL ? "" : server, error, host } });
+  const choose = (error = "", name = "") => win.loadFile(PAGE, { query: { server: hosting || server === OFFICIAL ? "" : server, error, host: name } });
 
   web.on("before-input-event", (e, key) => {
     if (key.type !== "keyDown" || key.isAutoRepeat) return;
@@ -48,12 +63,14 @@ function open() {
   });
   web.on("will-navigate", (e, url) => {
     if (web.getURL().startsWith("file:")) {
-      // The form on the server page: it has no other way to talk to this process.
+      // The forms on the server page: they have no other way to talk to this process.
       e.preventDefault();
-      const next = serverOrigin(new URL(url).searchParams.get("server"));
+      const asked = new URL(url).searchParams, next = serverOrigin(asked.get("server"));
       if (!next) return choose("address");
-      save(server = next);
-      return play();
+      hosting = asked.has("host");
+      if (!hosting) server = next;
+      save(hosting ? { host: true } : { server });
+      return void play();
     }
     if (new URL(url).origin !== server) e.preventDefault();
   });
@@ -61,7 +78,7 @@ function open() {
     if (url.startsWith("https://") || new URL(url).origin === server) shell.openExternal(url);
     return { action: "deny" };
   });
-  play();
+  if (last) play(); else choose();
 }
 
 app.whenReady().then(() => {
@@ -71,5 +88,11 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((_web, permission) => ALLOWED.has(permission));
   open();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) open(); });
+});
+// The server saves running matches before the program ends.
+app.on("before-quit", (e) => {
+  if (!host.running()) return;
+  e.preventDefault();
+  host.stop().then(() => app.quit());
 });
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });

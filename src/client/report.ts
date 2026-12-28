@@ -2,10 +2,10 @@ import type { Report } from "../shared/protocol.ts";
 import { known, t } from "./lang.ts";
 
 /** Which build and hardware a problem came from. Never contains the player's name. */
-const about = { gpu: () => "unknown", state: () => "" };
+const about = { gpu: () => "unknown", state: () => "", log: () => "" };
 const seen = new Set<string>();
 
-/** Errors and frame rates leave the computer only if the player has allowed it. Feedback is sent by hand. */
+/** Automatic reports leave the computer only if the player has allowed it. Feedback is sent by hand. */
 let allowed = false;
 export function allowReports(on: boolean) { allowed = on; }
 
@@ -24,7 +24,9 @@ export function reportError(message: string, stack = "") {
   if (!allowed || !message || seen.has(message) || seen.size >= 5) return;
   seen.add(message);
   const build = import.meta.url.split("/").pop();
-  send({ kind: "error", message, detail: `${stack.slice(0, 1400)}\n${build} · ${gpu()} · ${about.state()}` });
+  const facts = `${stack.slice(0, 1000)}\n${build} · ${gpu()} · ${about.state()}\n`.trimStart();
+  // If it gets too long, the oldest seconds go.
+  send({ kind: "error", message, detail: facts + about.log().slice(facts.length - 4000) });
 }
 
 export function watchErrors() {
@@ -32,12 +34,12 @@ export function watchErrors() {
   window.addEventListener("unhandledrejection", (e) => reportError(String(e.reason?.message ?? e.reason), e.reason?.stack));
 }
 
-export function describe(gl: WebGLRenderingContext | WebGL2RenderingContext, state: () => string) {
+export function describe(gl: WebGLRenderingContext | WebGL2RenderingContext, state: () => string, log: () => string) {
   about.gpu = () => {
     const info = gl.getExtension("WEBGL_debug_renderer_info");
     return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)).slice(0, 160);
   };
-  about.state = state;
+  about.state = state; about.log = log;
   gl.canvas.addEventListener("webglcontextlost", () => reportError("The graphics card dropped the picture (WebGL context lost)"));
 }
 
