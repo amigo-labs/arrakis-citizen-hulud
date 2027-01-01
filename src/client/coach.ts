@@ -78,7 +78,8 @@ export class Coach {
 
   update(s: Snapshot, now: number) {
     if (!this.active || (!s.you.alive && s.you.faction !== "worm")) return;
-    if (!this.from) { this.from = s; this.since = now; }
+    // A new round starts the clock again, so what a lesson has measured so far means nothing any more.
+    if (!this.from || s.tick < this.from.tick) { this.from = s; this.since = now; }
     const steps = STEPS[this.faction], last = this.step === steps.length - 1;
     // Everything stays long enough to be read; the last lesson leaves by itself.
     if (now - this.since < 2500 || !(steps[this.step].done(s, this.from) || (last && now - this.since > HOLD))) return;

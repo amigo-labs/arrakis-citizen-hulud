@@ -1,4 +1,4 @@
-/** English is the wording in the code itself. A new language: a file next to de.ts, and a line in both tables. */
+/** English is the wording in the code itself. A new language: see docs/DEVELOPMENT.md. */
 export const LANGUAGES = { en: "English", de: "Deutsch" } as const;
 export type Lang = keyof typeof LANGUAGES;
 

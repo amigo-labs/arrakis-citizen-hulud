@@ -2,7 +2,8 @@
 
 Asymmetric multiplayer game (Shai-Hulud, Harkonnen, Fremen): 1v5v6 by default, 5 to 15 participants in private rooms. The design bible is
 `docs/GAME_DESIGN_AND_TECH_SPEC.md`; read the relevant section before changing a mechanic.
-We are building **Track A**, which has grown into a 3D browser game (Three.js). Track B (Unreal Engine 5) exists only in the spec.
+This is **Track A** of the spec, a 3D browser game (Three.js). Track B (Unreal Engine 5) exists only in the spec. Where the game
+differs from it on purpose is listed at the end of `docs/DEVELOPMENT.md`; add new deviations there.
 
 ## Commands
 - `bun install`, then `bun run dev`: http://localhost:3000 (LAN URLs are printed; `PORT` overrides)
@@ -21,6 +22,7 @@ We are building **Track A**, which has grown into a 3D browser game (Three.js). 
 
 ## Rules
 - The online service is for testing only and must stay inside Cloudflare's free plan. Weigh what a change adds in requests, WebSocket messages and room time (`allowance.ts`).
+- Cloudflare deploys every push to `main` to the public server, while people may be playing.
 - The server is authoritative. Clients send only `Input`; `parse()` in `room.ts` rebuilds every message field by field.
 - Asymmetric information is the game: anything a faction must not know is left out in `view.ts`, never just hidden in the client. Add a test in `test/room.test.ts`.
 - Running matches are stored and reloaded across deployments. Raise `SAVE_VERSION` in `state.ts` whenever fields of `Sim`, `Player`, `Unit` or `Worm` change.

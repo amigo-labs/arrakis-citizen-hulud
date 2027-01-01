@@ -168,6 +168,12 @@ describe("reports", () => {
     expect((await post({ kind: "error", message: "boom" }, "y")).status).toBe(200);
     expect(reportPage(r.data)).not.toContain("<script>");
   });
+  test("the mean frame rate follows new players, however many there were before", () => {
+    const many = new Reports();
+    for (const fps of [60, 30]) for (let i = 0; i < 200; i++) many.add({ kind: "frames", gpu: "RTX", fps, level: 2 }, "");
+    expect(many.data.frames[0].mean).toBeCloseTo(45);
+    expect(reportPage(many.data)).toContain("<td>RTX</td><td>400</td><td>45</td>");
+  });
   test("rejects junk", async () => {
     for (const raw of ["", "null", "[]", '{"kind":"toString"}', '{"kind":"error","message":{}}', `"${"x".repeat(9000)}"`]) expect(parseReport(raw)).toBeNull();
     expect((await post({ kind: "nope" })).status).toBe(400);
@@ -181,6 +187,10 @@ describe("reports", () => {
     const ok = await get("k:ey", "k:ey");
     expect(ok.status).toBe(200);
     expect(await ok.text()).toContain("boom");
+    // Browsers send the password as UTF-8, as the answer asks them to.
+    const utf8 = Array.from(new TextEncoder().encode("me:Wüste"), (b) => String.fromCharCode(b)).join("");
+    const umlaut = new Request("http://h/api/reports", { headers: { authorization: `Basic ${btoa(utf8)}` } });
+    expect((await api(umlaut, host, "", "Wüste")).status).toBe(200);
   });
 });
 

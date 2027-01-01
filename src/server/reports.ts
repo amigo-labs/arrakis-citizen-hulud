@@ -81,7 +81,8 @@ export class Reports {
     } else {
       const known = d.frames.find((f) => f.gpu === r.gpu);
       if (known) {
-        known.mean = Math.round((known.mean * known.count + r.fps) / (known.count + 1));
+        // Not rounded: with many players one more would otherwise never move the mean.
+        known.mean = (known.mean * known.count + r.fps) / (known.count + 1);
         known.count++; known.worst = Math.min(known.worst, r.fps); known.level = Math.min(known.level, r.level);
       } else if (d.frames.length < MAX.frames) d.frames.push({ gpu: r.gpu, count: 1, mean: r.fps, worst: r.fps, level: r.level });
     }
@@ -117,5 +118,5 @@ table{border-collapse:collapse;width:100%}td,th{text-align:left;vertical-align:t
 <h2>Feedback (${d.feedback.length})</h2><p>Fun ${mean("fun")} of 5, fairness ${mean("fair")} of 5. Times are UTC, 0 means no answer.</p>
 ${table(["When", "Fun", "Fair", "Played", "Result", "Comment"], d.feedback.map((f) => [time(f.at), f.fun, f.fair, f.faction, f.result, f.text]))}
 <h2>Errors and other trouble (${d.errors.length})</h2>${table(["Last", "Count", "Issue", "Message", "Latest details"], d.errors.map((e) => [time(e.last), e.count, e.issue ? `#${e.issue}` : "", e.message, [e.sample, ...(e.older ?? [])].join("\n\n— before that —\n")]))}
-<h2>Frame rates</h2>${table(["Graphics card", "Players", "Mean", "Worst", "Lowest quality (0–2)"], [...d.frames].sort((a, b) => a.mean - b.mean).map((f) => [f.gpu, f.count, f.mean, f.worst, f.level]))}`;
+<h2>Frame rates</h2>${table(["Graphics card", "Players", "Mean", "Worst", "Lowest quality (0–2)"], [...d.frames].sort((a, b) => a.mean - b.mean).map((f) => [f.gpu, f.count, Math.round(f.mean), f.worst, f.level]))}`;
 }

@@ -23,8 +23,9 @@ values, so players with different languages can share a match.
 
 - **New text:** use `t("Harvesters {0} / {1}", a, b)` and add the same English text to `de.ts`. `bun run typecheck`
   reports what is missing, `bun test` checks the values and the texts in `index.html`.
-- **New language:** a file like `de.ts` with the type `Record<Key, string>`, a line in both tables in
-  `src/client/lang.ts`, and the texts in `desktop/server.html`.
+- **New language:** a file like `de.ts` with the type `Record<Key, string>`, a line in `LANGUAGES`
+  (`src/shared/lang/choose.ts`) and in `WORDS` (`src/client/lang.ts`), the legal pages in `src/server/legal.ts`, and the
+  texts in `desktop/server.html`.
 - Titles use a font without umlauts. The test lists them.
 
 ## Desktop program
