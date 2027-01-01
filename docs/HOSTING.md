@@ -47,7 +47,8 @@ code: publish it, and let the *Source code* link in the menu (`src/client/index.
 `wrangler.jsonc` is ready: every room is a Durable Object, and a small lobby object knows
 the rooms and keeps the statistics. With the repository connected in the Cloudflare dashboard, a push to `main`
 deploys; other branches become previews. By hand: `bunx wrangler login`, then `bun run deploy:cf`. Test locally
-with `bun run dev:cf`. Running matches are saved every five seconds and go on after a deployment.
+with `bun run dev:cf`. Running matches are saved every five seconds and go on after a deployment;
+one that nobody returns to is deleted by an alarm after ten minutes.
 
 ### Free plan
 

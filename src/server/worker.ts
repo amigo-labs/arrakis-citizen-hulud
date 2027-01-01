@@ -7,7 +7,7 @@ import { api, json, sender, type Backend } from "./api.ts";
 import { CODE, Directory, type RoomInfo } from "./directory.ts";
 import { openIssue } from "./issues.ts";
 import { Reports, type ReportData } from "./reports.ts";
-import { Room, drive, type Client } from "./room.ts";
+import { Room, SAVE_MAX_AGE, drive, storedUntil, type Client } from "./room.ts";
 
 interface Env {
   ROOMS: DurableObjectNamespace<RoomObject>;
@@ -58,12 +58,18 @@ export class RoomObject extends DurableObject<Env> {
   private messages = 0;
   private countedAt = 0;
   private upkeep: ReturnType<typeof setInterval> | null = null;
+  /** An alarm is set that will look after the stored match. */
+  private watched = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.room.onChange = () => ctx.waitUntil(lobby(env).report(this.code, this.room.free(), this.room.humans, this.room.filled));
     this.room.onRecord = (m) => ctx.waitUntil(lobby(env).record(m));
-    this.room.onSave = (data) => { if (data) ctx.storage.kv.put("match", data); else ctx.storage.kv.delete("match"); };
+    this.room.onSave = (data) => {
+      if (!data) return void ctx.storage.kv.delete("match");
+      ctx.storage.kv.put("match", data);
+      this.watch(Date.now() + SAVE_MAX_AGE);
+    };
     this.room.onError = (e) => {
       console.error("Tick failed:", e);
       ctx.waitUntil(lobby(env).addReport({ kind: "error", message: `Server: ${e}`.slice(0, 300), detail: String((e as Error)?.stack ?? "").slice(0, 2000) }, ""));
@@ -76,6 +82,31 @@ export class RoomObject extends DurableObject<Env> {
       ctx.storage.kv.delete("match");
       this.room.discard();
     }
+  }
+
+  /** One alarm at a time: setting it is a write, and a match is saved every few seconds. */
+  private watch(at: number) {
+    if (this.watched) return;
+    this.watched = true;
+    this.ctx.waitUntil(this.ctx.storage.setAlarm(at).catch((e) => {
+      this.watched = false;
+      console.error("Could not set the alarm:", e);
+    }));
+  }
+
+  /**
+   * Deletes a match with the names of its players that nobody came back to after the server was replaced. Without the
+   * alarm it would stay for good, because this object only runs again when somebody opens the same room.
+   */
+  async alarm() {
+    this.watched = false;
+    const saved = this.ctx.storage.kv.get<string>("match");
+    if (!saved) return;
+    const until = storedUntil(saved);
+    // A running match has just been saved again.
+    if (until > Date.now()) return this.watch(until);
+    this.ctx.storage.kv.delete("match");
+    this.room.discard();
   }
 
   async fetch(req: Request): Promise<Response> {

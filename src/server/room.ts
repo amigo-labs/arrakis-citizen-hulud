@@ -27,7 +27,7 @@ interface Saved { v: number; at: number; restartAt: number; sim: object; seats: 
 
 const SAVE_EVERY = 5000;
 /** A match nobody could return to for this long is over. */
-const SAVE_MAX_AGE = 600_000;
+export const SAVE_MAX_AGE = 600_000;
 /** Ticks that may fail in a row before the match is given up. */
 const MAX_FAILURES = 40;
 const SEAT_GRACE = 60_000;
@@ -38,6 +38,14 @@ const AFK = 300_000;
 const CALL_WINDOW = 8000;
 const CALL_MAX = 4;
 const LOOKING = 1_200_000;
+
+/** From when on a stored match can no longer be joined. One that can't be read was never of any use. */
+export function storedUntil(raw: string): number {
+  try {
+    const { at } = JSON.parse(raw) as Partial<Saved>;
+    return typeof at === "number" ? at + SAVE_MAX_AGE : 0;
+  } catch { return 0; }
+}
 
 /**
  * One match with 5 to 15 slots. Bots hold every slot until a human takes it over, unless the
