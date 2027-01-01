@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.1](https://github.com/amigo-labs/arrakis-citizen-hulud/compare/v0.8.0...v0.8.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* an admin key with umlauts opens the reports ([39270b7](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/39270b77846ea9458d9b499e68abaa1a62a1ac91))
+* idle places, stuck lessons, admin key and mean frame rate ([00cdcb6](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/00cdcb6460672fb1264be85542ca59e27def3c82))
+* the lessons of a first match go on when a new round begins ([e1418ad](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/e1418ad1182716c93c045fe3e7d50317a142b5b8))
+* the mean frame rate of a graphics card follows new players ([ed70d2a](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/ed70d2acb3a95b64769b43de0d7a750ff700c506))
+* the place of someone who has left the keyboard becomes free even if bots keep shooting them ([d191f51](https://github.com/amigo-labs/arrakis-citizen-hulud/commit/d191f510aa060de1e370094b103c0c2ca7aec5f9))
+
 ## [0.8.0](https://github.com/amigo-labs/arrakis-citizen-hulud/compare/v0.7.0...v0.8.0) (2026-12-28)
 
 
