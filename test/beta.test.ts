@@ -181,6 +181,10 @@ describe("reports", () => {
     const ok = await get("k:ey", "k:ey");
     expect(ok.status).toBe(200);
     expect(await ok.text()).toContain("boom");
+    // Browsers send the password as UTF-8, as the answer asks them to.
+    const utf8 = Array.from(new TextEncoder().encode("me:Wüste"), (b) => String.fromCharCode(b)).join("");
+    const umlaut = new Request("http://h/api/reports", { headers: { authorization: `Basic ${btoa(utf8)}` } });
+    expect((await api(umlaut, host, "", "Wüste")).status).toBe(200);
   });
 });
 

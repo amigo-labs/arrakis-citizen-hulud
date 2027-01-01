@@ -32,7 +32,10 @@ export function sender(ip: string): string {
 
 async function allowed(req: Request, key: string): Promise<boolean> {
   let given = "";
-  try { given = atob((req.headers.get("authorization") ?? "").replace(/^Basic /, "")).split(":").slice(1).join(":"); } catch { /* not base64 */ }
+  try {
+    const raw = atob((req.headers.get("authorization") ?? "").replace(/^Basic /, ""));
+    given = new TextDecoder().decode(Uint8Array.from(raw, (c) => c.charCodeAt(0))).split(":").slice(1).join(":");
+  } catch { /* not base64 */ }
   // Equal-length digests keep the comparison from leaking how much of the key was right.
   const digest = async (s: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
   const [a, b] = await Promise.all([digest(given), digest(key)]);
