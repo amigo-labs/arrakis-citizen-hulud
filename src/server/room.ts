@@ -216,8 +216,10 @@ export class Room {
       const p = this.sim.player(c.playerId);
       if (p && CLASSES[msg.cls].faction === p.faction) p.nextCls = msg.cls;
     } else {
-      const { seq: _, seen: __, ...held } = msg.i;
-      const now = JSON.stringify(held);
+      const { seq: _, seen: __, aim, pitch: ___, reach: ____, ...held } = msg.i;
+      // A soldier's aim also changes by itself, as soon as somebody else moves the body: only keys and buttons tell that
+      // somebody is there. The worm is steered with the mouse alone.
+      const now = JSON.stringify(this.sim.player(c.playerId)?.faction === "worm" ? [held, aim] : held);
       if (now !== seat.last) { seat.last = now; seat.activeAt = this.now(); }
       const q = this.queues.get(c.playerId) ?? [];
       q.push(msg.i);

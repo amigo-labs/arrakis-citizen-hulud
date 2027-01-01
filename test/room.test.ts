@@ -161,6 +161,19 @@ describe("room", () => {
     expect(room.humans).toBe(0);
     expect(c.last("expired")).toBeDefined();
   });
+  test("a body that bots kill again and again does not count as somebody at the keyboard, a worm steered by mouse does", () => {
+    let now = 1000;
+    const room = new Room(() => now), soldier = join(room, "fremen"), worm = join(room, "worm");
+    // After every respawn the crosshair of an idle player rests on another spot, so aim, pitch and reach differ.
+    for (let seq = 1; seq <= 6; seq++) {
+      now += 60_000;
+      for (const c of [soldier, worm]) room.handle(c, JSON.stringify({ t: "input", i: { aim: seq / 10, pitch: seq / 100, reach: seq * 40, seq } }));
+      room.tick();
+    }
+    expect(soldier.last("expired")).toMatchObject({ why: "idle" });
+    expect(worm.last("expired")).toBeUndefined();
+    expect(room.humans).toBe(1);
+  });
   test("survives messages with hostile values", () => {
     for (const name of ['{"toString":1,"valueOf":1}', "[[]]", "null", "7"]) {
       expect(parse(`{"t":"join","faction":"worm","name":${name}}`)).toMatchObject({ name: "Stranger" });
